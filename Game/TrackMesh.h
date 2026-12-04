@@ -11,6 +11,8 @@ struct TrackVisual {
     MeshHandle mesh = kInvalidMesh;
     int vertexCount = 0;
     int triangleCount = 0;
+    Vec3 boundsCenter{0, 0, 0};
+    f32 boundsRadius = 0.0f;
 };
 
 // Builds the road, curbs, barriers, start line, gantry and scenery as one
