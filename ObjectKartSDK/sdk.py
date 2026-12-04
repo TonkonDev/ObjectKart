@@ -155,11 +155,14 @@ class CharEditor(tk.Tk):
         self.title("ObjectKart Mod SDK - Character Editor")
         self.geometry("1180x760")
         self.char_data = deep_copy(DEFAULT_CHAR) if DEFAULT_CHAR else {}
+        self._undo_stack = []
+        self._push_undo()
         self.atlas_path = None
         self.atlas_img = None  # PIL image
         self.atlas_tk = None
 
         self._build_ui()
+        self.bind_all('<Control-z>', lambda e: self.undo())
         self._load_fields_from_data()
         self.preview.redraw()
 
@@ -174,6 +177,8 @@ class CharEditor(tk.Tk):
         ttk.Button(bar, text="Load Atlas", command=self.load_atlas).pack(side=tk.LEFT, padx=2)
         ttk.Button(bar, text="Export Mod Pack", command=self.export_pack).pack(side=tk.LEFT, padx=2)
         ttk.Button(bar, text="Validate", command=self.validate).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text="Undo", command=self.undo).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text="Create Atlas", command=self.create_atlas_from_images).pack(side=tk.LEFT, padx=2)
 
         # main paned
         paned = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
@@ -302,6 +307,7 @@ class CharEditor(tk.Tk):
         self.v_defemo.set(d.get("default_emotion", "normal"))
 
     def _collect_data(self):
+        self._push_undo()
         def parse_list(s, cast=float):
             out = []
             for tok in s.replace(";", ",").split(","):
@@ -340,7 +346,83 @@ class CharEditor(tk.Tk):
         self.char_data = d
         return d
 
+    def _push_undo(self):
+        try:
+            self._undo_stack.append(deep_copy(self.char_data))
+            if len(self._undo_stack) > 50:
+                self._undo_stack.pop(0)
+        except Exception:
+            pass
+
+    def undo(self):
+        if len(self._undo_stack) <= 1:
+            messagebox.showinfo("Undo", "Nothing to undo.")
+            return
+        self._undo_stack.pop()  # discard current
+        self.char_data = deep_copy(self._undo_stack[-1])
+        self._load_fields_from_data()
+        self.preview.set_char(self.char_data)
+        self._refresh_atlas()
+
     def new_char(self):
+        self.char_data = deep_copy(DEFAULT_CHAR) if DEFAULT_CHAR else {}
+        self._push_undo()
+        self._load_fields_from_data()
+        self.preview.set_char(self.char_data)
+        self._refresh_atlas()
+
+    def create_atlas_from_images(self):
+        if not HAS_PIL:
+            messagebox.showerror("Pillow missing", "Pillow is required.")
+            return
+        paths = filedialog.askopenfilenames(title="Select sprite images (frames in order)",
+                                            filetypes=[("Images", "*.png;*.jpg;*.jpeg")])
+        if not paths:
+            return
+        imgs = []
+        for pth in paths:
+            try:
+                imgs.append(Image.open(pth).convert("RGBA"))
+            except Exception as e:
+                messagebox.showerror("Atlas", str(e)); return
+        if not imgs:
+            return
+        # uniform frame size = max dimensions
+        fw = max(im.width for im in imgs)
+        fh = max(im.height for im in imgs)
+        # normalize each to fw x fh (centered)
+        norm = []
+        for im in imgs:
+            canvas = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+            off = ((fw - im.width) // 2, (fh - im.height) // 2)
+            canvas.paste(im, off, im)
+            norm.append(canvas)
+        # choose columns
+        cols = max(1, int(math.ceil(math.sqrt(len(norm)))))
+        rows = (len(norm) + cols - 1) // cols
+        atlas = Image.new("RGBA", (cols * fw, rows * fh), (0, 0, 0, 0))
+        for i, im in enumerate(norm):
+            c = i % cols
+            r = i // cols
+            atlas.paste(im, (c * fw, r * fh), im)
+        out = filedialog.asksaveasfilename(defaultextension=".png", filetypes=[("PNG", "*.png")],
+                                          title="Save atlas PNG")
+        if not out:
+            return
+        atlas.save(out)
+        # update fields
+        self.atlas_path = out
+        self.v_aw.set(cols * fw)
+        self.v_ah.set(rows * fh)
+        self.v_fw.set(fw)
+        self.v_fh.set(fh)
+        self.v_cols.set(cols)
+        self.v_body.set(",".join(str(i) for i in range(len(norm))))
+        self.v_wheel_frame.set(-1)
+        self._collect_data()
+        self._refresh_atlas()
+        messagebox.showinfo("Atlas created",
+                            f"{len(norm)} frames -> {cols}x{rows} grid, frame {fw}x{fh}.\nSaved: {out}")
         self.char_data = deep_copy(DEFAULT_CHAR) if DEFAULT_CHAR else {}
         self._load_fields_from_data()
         self.preview.set_char(self.char_data)
