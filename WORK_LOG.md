@@ -332,3 +332,16 @@
 * User confirmed the 3DS input fixes are working in Azahar (A confirm, B back,
   drift, item and glyph hints). Removed manual input verification from the
   outstanding-work list in `NINTENDO3DS_PORT_STATUS.md` and `TASKS.md`.
+
+## 2026-12-04 (revert + font fix)
+
+* Reverted the build-time audio (cooked `.pcm`) and Ogg Vorbis (stb_vorbis) commits
+  (`8afe5d7`, `525e6a5`) because audio played as noise and track frustum culling
+  dropped the track mesh. Audio is back to the proven `.wav` path; culling removed.
+  Pushed reverts to `origin/main`.
+* Fixed PC font rendering: the bottom-up atlas flip and `+1 mod kRows` glyph-row
+  shift are PICA/3DS-only hacks and were producing wrong glyphs on PC. Guarded both
+  behind `#ifdef OK_3DS` so PC uses a top-down atlas with direct row mapping.
+  Verified HUD text reads correctly on PC; 3DS build still clean.
+* Cleaned build thrash (`Build/`, `Build3DS/`, `out/`, `.vs/`, stray outputs).
+* CTest 3/3 pass; PC smoke test 180 frames; 3DS build clean.
