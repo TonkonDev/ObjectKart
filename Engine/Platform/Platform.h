@@ -32,6 +32,8 @@ enum class InputGlyph {
     Pause,
     Confirm,
     Cancel,
+    Debug,
+    Restart,
 };
 
 // Layout presets: Mario Kart style face buttons (the default this prototype

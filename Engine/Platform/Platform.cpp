@@ -50,6 +50,8 @@ const char* inputGlyphLabel(InputDeviceKind kind, InputGlyph glyph, InputPreset 
             case InputGlyph::Pause: return "MENU";
             case InputGlyph::Confirm: return "A";
             case InputGlyph::Cancel: return "B";
+            case InputGlyph::Debug: return "Y";
+            case InputGlyph::Restart: return "X";
             }
             break;
         case InputDeviceKind::PlayStation:
@@ -62,6 +64,8 @@ const char* inputGlyphLabel(InputDeviceKind kind, InputGlyph glyph, InputPreset 
             case InputGlyph::Pause: return "OPTIONS";
             case InputGlyph::Confirm: return "CROSS";
             case InputGlyph::Cancel: return "CIRCLE";
+            case InputGlyph::Debug: return "TRIANGLE";
+            case InputGlyph::Restart: return "SQUARE";
             }
             break;
         case InputDeviceKind::Nintendo:
@@ -74,6 +78,8 @@ const char* inputGlyphLabel(InputDeviceKind kind, InputGlyph glyph, InputPreset 
             case InputGlyph::Pause: return "+";
             case InputGlyph::Confirm: return "A";
             case InputGlyph::Cancel: return "B";
+            case InputGlyph::Debug: return "X";
+            case InputGlyph::Restart: return "Y";
             }
             break;
         case InputDeviceKind::Generic:
@@ -86,6 +92,8 @@ const char* inputGlyphLabel(InputDeviceKind kind, InputGlyph glyph, InputPreset 
             case InputGlyph::Pause: return "START";
             case InputGlyph::Confirm: return "A";
             case InputGlyph::Cancel: return "B";
+            case InputGlyph::Debug: return "Y";
+            case InputGlyph::Restart: return "X";
             }
             break;
         case InputDeviceKind::Keyboard:
@@ -103,6 +111,8 @@ const char* inputGlyphLabel(InputDeviceKind kind, InputGlyph glyph, InputPreset 
         case InputGlyph::Pause: return "ESC";
         case InputGlyph::Confirm: return "ENTER";
         case InputGlyph::Cancel: return "ESC";
+        case InputGlyph::Debug: return "F1";
+        case InputGlyph::Restart: return "R";
         }
         break;
     case InputDeviceKind::Xbox:
@@ -115,6 +125,8 @@ const char* inputGlyphLabel(InputDeviceKind kind, InputGlyph glyph, InputPreset 
         case InputGlyph::Pause: return "MENU";
         case InputGlyph::Confirm: return "A";
         case InputGlyph::Cancel: return "B";
+        case InputGlyph::Debug: return "Y";
+        case InputGlyph::Restart: return "X";
         }
         break;
     case InputDeviceKind::PlayStation:
@@ -127,6 +139,8 @@ const char* inputGlyphLabel(InputDeviceKind kind, InputGlyph glyph, InputPreset 
         case InputGlyph::Pause: return "OPTIONS";
         case InputGlyph::Confirm: return "CROSS";
         case InputGlyph::Cancel: return "CIRCLE";
+        case InputGlyph::Debug: return "TRIANGLE";
+        case InputGlyph::Restart: return "SQUARE";
         }
         break;
     case InputDeviceKind::Nintendo:
@@ -139,6 +153,8 @@ const char* inputGlyphLabel(InputDeviceKind kind, InputGlyph glyph, InputPreset 
         case InputGlyph::Pause: return "+";
         case InputGlyph::Confirm: return "A";
         case InputGlyph::Cancel: return "B";
+        case InputGlyph::Debug: return "X";
+        case InputGlyph::Restart: return "Y";
         }
         break;
     case InputDeviceKind::Generic:
@@ -151,6 +167,8 @@ const char* inputGlyphLabel(InputDeviceKind kind, InputGlyph glyph, InputPreset 
         case InputGlyph::Pause: return "START";
         case InputGlyph::Confirm: return "A";
         case InputGlyph::Cancel: return "B";
+        case InputGlyph::Debug: return "Y";
+        case InputGlyph::Restart: return "X";
         }
         break;
     }

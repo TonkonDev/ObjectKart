@@ -88,6 +88,8 @@ private:
     };
 
     C3D_RenderTarget* target_ = nullptr;
+    // True when C3D_FrameBegin refused the frame; drawing must be skipped.
+    bool frameSkipped_ = false;
     DVLB_s* dvlb_ = nullptr;
     shaderProgram_s program_ {};
     bool programReady_ = false;

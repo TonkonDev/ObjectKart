@@ -528,7 +528,10 @@ void SDLPlatform::updateInput3DS()
 {
     hidScanInput();
     const u32 held = hidKeysHeld();
-    const u32 down = hidKeysDown();
+    // Do not use hidKeysDown() here: SDL's 3DS backend already scans input
+    // while polling events, so by the time we scan again no key is "newly
+    // pressed" and hidKeysDown() is always empty. Derive edges from the held
+    // state like every other action instead.
     circlePosition circle;
     hidCircleRead(&circle);
 
@@ -548,8 +551,10 @@ void SDLPlatform::updateInput3DS()
     held_[static_cast<int>(Action::Brake)] = (held & KEY_B) != 0;
     held_[static_cast<int>(Action::SteerLeft)] = (held & KEY_DLEFT) != 0;
     held_[static_cast<int>(Action::SteerRight)] = (held & KEY_DRIGHT) != 0;
-    held_[static_cast<int>(Action::Drift)] = (held & (KEY_L | KEY_ZL)) != 0;
-    held_[static_cast<int>(Action::Item)] = (held & (KEY_R | KEY_ZR)) != 0;
+    // Matches the on-screen glyphs and the usual kart-game layout: the right
+    // shoulder drifts, the left shoulder fires the item.
+    held_[static_cast<int>(Action::Drift)] = (held & (KEY_R | KEY_ZR)) != 0;
+    held_[static_cast<int>(Action::Item)] = (held & (KEY_L | KEY_ZL)) != 0;
     held_[static_cast<int>(Action::LookBehind)] = (held & KEY_Y) != 0;
     held_[static_cast<int>(Action::Pause)] = (held & KEY_START) != 0;
     held_[static_cast<int>(Action::Restart)] = (held & KEY_SELECT) != 0;
@@ -582,8 +587,8 @@ void SDLPlatform::updateInput3DS()
     input_.lookBehind = held_[static_cast<int>(Action::LookBehind)];
     input_.pausePressed = pressed(Action::Pause);
     input_.restartPressed = pressed(Action::Restart);
-    input_.confirmPressed = (down & KEY_A) != 0;
-    input_.backPressed = (down & KEY_B) != 0;
+    input_.confirmPressed = pressed(Action::Confirm);
+    input_.backPressed = pressed(Action::Back);
     input_.upPressed = pressed(Action::MenuUp);
     input_.downPressed = pressed(Action::MenuDown);
     input_.leftPressed = pressed(Action::MenuLeft);
@@ -918,7 +923,7 @@ void SDLPlatform::addVoice(Voice& voice, f32* out, int frames, int channels, f32
         left += leftStep;
         right += rightStep;
         busGain += busStep;
-        voice.position += static_cast<f64>(voice.pitch);
+        voice.position += static_cast<f64>(voice.pitch * sound->rateScale);
     }
 }
 
@@ -983,13 +988,14 @@ void SDLPlatform::loadSound(const std::string& id, const std::string& path)
         return;
     }
 
-    // Decode once, to mono at the device rate. Doing the channel conversion
-    // here (not at mix time) keeps the mixer at one multiply per sample and
-    // stops a stereo file from being played back at double speed.
+    // Decode to mono s16 at the file's own rate. Resampling here used to cost
+    // ~0.9 s per engine loop on the 3DS, which stalled the first seconds of
+    // every race; the mixer interpolates at playback time instead, so all that
+    // is needed now is a channel/format conversion.
     SoundBuffer sound;
     SDL_AudioCVT cvt;
     const int conversion = SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq,
-                                             AUDIO_S16SYS, 1, audioSpec_.freq);
+                                             AUDIO_S16SYS, 1, spec.freq);
     if (conversion < 0) {
         log::warn("audio: unsupported sample format in '" + path + "'");
     } else if (conversion == 0) {
@@ -1013,6 +1019,10 @@ void SDLPlatform::loadSound(const std::string& id, const std::string& path)
         log::warn("audio: no samples decoded from '" + path + "'");
         return;
     }
+
+    const int deviceRate = audioSpec_.freq > 0 ? audioSpec_.freq : 22050;
+    sound.rateScale = spec.freq > 0 ? static_cast<f32>(spec.freq) / static_cast<f32>(deviceRate)
+                                    : 1.0f;
 
     // Perceived-loudness matching happens once here, not every frame. After
     // this, a volume of 0.5 means the same thing for a tyre scream and for an

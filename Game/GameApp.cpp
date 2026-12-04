@@ -1613,7 +1613,8 @@ void GameApp::renderMenu()
     }
 
     ui_.textCentered(w * 0.5f, h * 0.90f, 1.5f * s, kDim,
-                     "UP / DOWN  -  SELECT      ENTER  -  CONFIRM      F1  -  OVERLAY");
+                     std::string("UP / DOWN  -  SELECT      ") + glyphHint(InputGlyph::Confirm) +
+                         "  -  CONFIRM      " + glyphHint(InputGlyph::Debug) + "  -  OVERLAY");
 
     if (!lastError_.empty()) {
         ui_.textCentered(w * 0.5f, h * 0.815f, 1.6f * s, Color(1.0f, 0.55f, 0.45f), lastError_);
@@ -1700,7 +1701,9 @@ void GameApp::renderCharacterSelect()
     }
 
     ui_.textCentered(w * 0.5f, h * 0.80f, 1.4f * s, kDim,
-                     "UP / DOWN  -  ROW      LEFT / RIGHT  -  CHANGE      ENTER  -  START RACE      ESC  -  BACK");
+                     std::string("UP / DOWN  -  ROW      LEFT / RIGHT  -  CHANGE      ") +
+                         glyphHint(InputGlyph::Confirm) + "  -  START RACE      " +
+                         glyphHint(InputGlyph::Cancel) + "  -  BACK");
     if (showOverlay_) renderOverlay();
 }
 
@@ -1758,7 +1761,8 @@ void GameApp::renderSettings()
     }
 
     ui_.textCentered(w * 0.5f, h * 0.90f, 1.5f * s, kDim,
-                     "UP / DOWN  -  SELECT      LEFT / RIGHT  -  CHANGE      ESC  -  BACK");
+                     std::string("UP / DOWN  -  SELECT      LEFT / RIGHT  -  CHANGE      ") +
+                         glyphHint(InputGlyph::Cancel) + "  -  BACK");
     ui_.text(w - 240.0f * s, 12.0f * s, 1.3f * s, kDim,
              "PACKS: " + std::to_string(content_.packs().size()));
     if (showOverlay_) renderOverlay();
@@ -1906,7 +1910,7 @@ void GameApp::renderRaceHud()
         const f32 w = static_cast<f32>(renderer_->width());
         ui_.textCentered(w * 0.5f, 60.0f * s, 2.6f * s, kAccent, "REPLAY");
         ui_.textCentered(w * 0.5f, 92.0f * s, 1.4f * s, kDim,
-                         "ENTER  -  SKIP TO LEADERBOARD");
+                         glyphHint(InputGlyph::Confirm) + "  -  SKIP TO LEADERBOARD");
     }
     const f32 s = uiScale();
     const f32 w = static_cast<f32>(renderer_->width());
@@ -2006,7 +2010,8 @@ void GameApp::renderRaceHud()
                              glyphHint(InputGlyph::Drift) + "  DRIFT     " +
                              glyphHint(InputGlyph::Item) + "  ITEM     " +
                              glyphHint(InputGlyph::LookBehind) + "  LOOK BACK     " +
-                             glyphHint(InputGlyph::Pause) + "  PAUSE     F1  OVERLAY";
+                             glyphHint(InputGlyph::Pause) + "  PAUSE     " +
+                             glyphHint(InputGlyph::Debug) + "  OVERLAY";
     ui_.textCentered(w * 0.5f, h - 22.0f * s, 1.1f * s, Color(0.85f, 0.88f, 0.95f, 0.8f), hint);
 }
 
@@ -2085,7 +2090,8 @@ void GameApp::renderPauseOverlay()
         ui_.text(x + 44.0f * s, rowY, 1.8f * s, selected ? kWhite : kDim, options[i]);
     }
     ui_.textCentered(w * 0.5f, y + panelH - 24.0f * s, 1.2f * s, kDim,
-                     "UP / DOWN  -  SELECT      ENTER  -  CONFIRM");
+                     std::string("UP / DOWN  -  SELECT      ") + glyphHint(InputGlyph::Confirm) +
+                         "  -  CONFIRM");
 }
 
 void GameApp::renderResults()
@@ -2133,7 +2139,8 @@ void GameApp::renderResults()
     }
 
     ui_.textCentered(w * 0.5f, y + panelH - 56.0f * s, 1.5f * s, kAccent,
-                     "ENTER  -  MAIN MENU        R  -  RACE AGAIN");
+                     glyphHint(InputGlyph::Confirm) + "  -  MAIN MENU        " +
+                         glyphHint(InputGlyph::Restart) + "  -  RACE AGAIN");
 }
 
 void GameApp::renderOverlay()

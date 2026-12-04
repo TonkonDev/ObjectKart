@@ -2,9 +2,12 @@
 
 Last updated: 2026-12-04
 
-This document is the handoff for the paused Nintendo 3DS / Azahar port. The port is **not complete**. The menu renders correctly, but the 3D race world is still missing.
+This document is the handoff for the Nintendo 3DS / Azahar port. The port is
+**playable in Azahar**: it boots, renders the menu and the full 3D race world,
+accepts input, and loads audio. Physical 3DS hardware is still untested.
 
-> The repository has no `.git` metadata on this machine (`git status` reports “not a git repository”). All changes described here exist only as files on disk.
+> Changes are tracked in git (GitHub: TonkonDev/ObjectKart). The work
+> described here exists as committed source on the working branch.
 
 ---
 
@@ -14,238 +17,319 @@ This document is the handoff for the paused Nintendo 3DS / Azahar port. The port
 
 - Boots on Azahar without the previous CPU fault.
 - Boot status screens and audio startup complete.
-- Main menu is fully readable on the real 3DS framebuffer:
+- Main menu renders correctly on the real 3DS framebuffer:
   - `B.N.T.R.`
   - `OBJECT KART RACING`
   - `FREE BATTLE`
   - `QUICK RACE < 8 >`
   - `SETTINGS`
   - `EXIT`
-  - footer hints and engine/platform line.
-- HUD renders correctly during a race.
-- Race simulation starts (`bntr.track.sunset_loop`, 8 racers, 3 laps).
+  - device-aware footer hints and engine/platform line.
+- **The full 3D race world now renders**: blue sky, road, grass, barriers,
+  karts, item boxes and HUD. The previous "HUD-only" / striped-display symptom
+  is resolved (see section 2).
+- Race simulation runs (`bntr.track.sunset_loop`, 8 racers, 3 laps).
 - 47 draw calls / 6702 triangles are submitted for the race.
+- 3DS input works end-to-end **and has been confirmed working by the user**:
+  - A accelerates on track and confirms in menus.
+  - B brakes and backs out of menus.
+  - R/ZR drift, L/ZL item, Y look behind, Start pause, Select restart,
+    X debug overlay.
+  - Menu and HUD hints show A/B/X/Y-style glyphs instead of keyboard text.
+- Audio loads and plays when `sdmc:/3ds/dspfirm.cdc` exists; otherwise the game
+  runs silently. Startup is staggered across frames so the menu stays responsive.
 
-### Still broken
+### Still outstanding
 
-- **The 3D race world is invisible.** The screen is only the sky-blue clear color plus HUD.
-- At one point a single far-away pixel/vertex appeared (`race_depth.png`), so rasterization is happening but the world geometry is effectively off-screen or mis-transformed.
+- **First-seconds FPS is improved but not perfect.** Load-time resampling was
+  removed (see section 4), cutting the worst audio-load stalls from roughly
+  870–1100 ms to 400–500 ms per early frame. The remaining cost is `SDL_LoadWAV`
+  reading the large engine/tyre WAVs. A single-read loader experiment did not
+  help and was reverted.
 - 3D sprite/billboard texture orientation (V axis) is **not verified**.
+- Debug artifacts remain in the tree (see section 5).
 - No physical 3DS hardware test. Azahar only.
 
 ### Verified visual evidence
 
-The reliable check is a raw dump of the emulated 3DS top framebuffer, not Azahar’s video recording.
+The reliable check is a raw dump of the emulated 3DS top framebuffer, not
+Azahar's video recording.
 
-- `Build3DS/azahar-test/azahar-windows-msvc-2127.1/menu_clean.png` — menu, readable.
-- `Build3DS/azahar-test/azahar-windows-msvc-2127.1/cellfix.png` — menu after text cell/scale fix.
-- `Build3DS/azahar-test/azahar-windows-msvc-2127.1/race_view.png` — race before matrix experiments, HUD only.
-- `Build3DS/azahar-test/azahar-windows-msvc-2127.1/race_depth.png` — race with depth remap, HUD plus a tiny world pixel.
-- `Build3DS/azahar-test/azahar-windows-msvc-2127.1/race_nodepth.png` — last build state, HUD only.
+- `Build3DS/analysis/menu_dump.png` — menu after the input/glyph fix, generated
+  from a raw dump. Manual input verification is now complete (user-confirmed).
+- `Build3DS/azahar-test/azahar-windows-msvc-2127.1/menu_clean.png` — menu,
+  readable.
+- `Build3DS/azahar-test/azahar-windows-msvc-2127.1/cellfix.png` — menu after
+  text cell/scale fix.
+- `Build3DS/azahar-test/azahar-windows-msvc-2127.1/race_view.png` — race before
+  the matrix/display fixes, HUD only.
+- `Build3DS/azahar-test/azahar-windows-msvc-2127.1/race_depth.png` — race with
+  depth remap, HUD plus a tiny world pixel.
+- `Build3DS/azahar-test/azahar-windows-msvc-2127.1/race_nodepth.png` — race
+  before the display fix, HUD only.
+- Post-fix Azahar desktop captures — clean menu and full race world.
 
-**Do not trust Azahar `-d/--dump-video` for visual diagnosis.** The dump is 400×480 with both screens and was being cropped/scaled incorrectly, which made the output look far more broken than the actual framebuffer. The direct `gfxGetFramebuffer(GFX_TOP, GFX_LEFT, ...)` dump is the source of truth.
+**Do not trust Azahar `-d/--dump-video` for visual diagnosis.** The dump is
+400×480 with both screens and was being cropped/scaled incorrectly, which made
+the output look far more broken than the actual framebuffer. The direct
+`gfxGetFramebuffer(GFX_TOP, GFX_LEFT, ...)` dump is the source of truth. `PrintWindow`
+captures of the emulator are also unreliable; use a desktop capture of the main
+window instead.
 
 ---
 
-## 2. Code changes already made
+## 2. Render fixes (the "weird render" symptom)
 
-### `Platforms/Nintendo3DS/main_3ds.cpp`
+The first screenshot showed severe striping/repeated output. A flat clear-color
+test still striped, which proved the problem was in the display path rather than
+the 3D scene. Two independent classes of bug were involved: display setup and
+mesh transform/depth.
 
-- `GameApp` is heap-allocated with `std::unique_ptr`; it is ~60 KB and previously overflowed the 3DS main stack.
-- Staged boot screen retained (`LOADING CONTENT`, `STARTING AUDIO`, first-frame marker).
-- **Temporary debug line currently present:**
+### 2.1 Display path
 
-```cpp
-game->startRaceForTest(); // DEBUG: boot straight into a race
-```
-
-Remove this when normal menu boot is desired.
-
-### `Platforms/Nintendo3DS/Citro3DRenderer.cpp`
-
-#### Render target
-
-Created as **240 × 400**, which is correct for Citro3D display targets (the 3DS LCD is rotated in memory):
+`Platforms/Nintendo3DS/Citro3DRenderer.cpp::init()`:
 
 ```cpp
-target_ = C3D_RenderTargetCreate(height_, width_, GPU_RB_RGBA8,
-                                 GPU_RB_DEPTH24_STENCIL8);
-C3D_RenderTargetSetOutput(target_, GFX_TOP, GFX_LEFT, DISPLAY_TRANSFER_FLAGS);
+// libctru/SDL may leave the LCD double buffered. Citro3D renders into a
+// single framebuffer, so an alternating LCD buffer would show a frame the
+// game never wrote.
+gfxSetDoubleBuffering(GFX_TOP, false);
+gfxSetScreenFormat(GFX_TOP, GSP_BGR8_OES);
 ```
 
-The C3D framebuffer is reported as `240x400`; the renderer’s logical size remains `400x240`.
-
-#### Screen rotation (tilt)
-
-`setCamera()` post-multiplies the projection with a 90° clip-space rotation:
+`C3D_FrameBegin(C3D_FRAME_NONBLOCK)` was replaced with
+`C3D_FRAME_SYNCDRAW`, and a failed frame is now skipped instead of silently
+appending commands to a buffer that was never begun:
 
 ```cpp
-Mat4 tilt;
-tilt.m[0] = 0.0f;
-tilt.m[1] = -1.0f;
-tilt.m[4] = 1.0f;
-tilt.m[5] = 0.0f;
-viewProj_ = view_ * projection_ * tilt;
+if (!C3D_FrameBegin(C3D_FRAME_SYNCDRAW)) {
+    frameSkipped_ = true;
+    return;
+}
+frameSkipped_ = false;
 ```
 
-`drawUIQuad()` applies the same rotation to UI clip coordinates. This fixed the “vertical strips” corruption for the menu.
+`frameSkipped_` (in `Citro3DRenderer.h`) makes `endFrame()` clear the pending
+vertex lists and return without calling `C3D_FrameEnd()`.
 
-**Depth remap is currently NOT applied.** An experimental remap to PICA’s `[-1,0]` depth range was removed in the last build. That experiment is described in section 4.
+A right-eye output experiment (`C3D_RenderTargetSetOutput(..., GFX_RIGHT, ...)`)
+was tried and reverted; it was not the root cause. Only `GFX_LEFT` output remains.
 
-#### Matrix upload
+### 2.2 Matrix upload layout
 
-`toC3D()` was changed from a transpose to a direct copy:
+`toC3D()` previously copied `matrix.m[i]` to `result.m[i]` on the assumption
+that both matrices used the same row-vector layout. This is wrong: `C3D_FVec`
+stores its components in memory as `(w, z, y, x)`, so a raw float copy scrambles
+every row. The engine's `Mat4` is row-vector (translation in row 3), while
+Citro3D's shaders consume a column-vector matrix (translation in column 3).
+
+Current implementation:
 
 ```cpp
 C3D_Mtx toC3D(const Mat4& matrix)
 {
-    // Both Mat4 and C3D_Mtx use row-vector convention (translation in row 3).
+    // Mat4 is row-vector (translation in row 3) and indexed as m[row * 4 + col].
+    // Citro3D's shaders consume a column-vector matrix (translation in column 3),
+    // so this transposes. It must also write through the x/y/z/w fields because
+    // C3D_FVec stores its components in memory as (w, z, y, x): copying the raw
+    // floats scrambles every row, which is why the world never appeared.
     C3D_Mtx result;
-    for (int i = 0; i < 16; ++i) result.m[i] = matrix.m[i];
+    for (int column = 0; column < 4; ++column) {
+        result.r[column].x = matrix.m[0 * 4 + column];
+        result.r[column].y = matrix.m[1 * 4 + column];
+        result.r[column].z = matrix.m[2 * 4 + column];
+        result.r[column].w = matrix.m[3 * 4 + column];
+    }
     return result;
 }
 ```
 
-Both conventions are row-vector, so direct copy is the intended fix. The world is still not visible with this version, so the mesh transform path remains unresolved.
+### 2.3 Matrix multiplication order
 
-#### Texture upload
-
-`createTexture()` now:
-
-1. Pads images to power-of-two.
-2. Converts RGBA texels to PICA RGBA8 byte order **A,B,G,R**.
-3. Applies the exact tex3ds 8×8 “foursome” permutation via `swizzleLut()`.
-4. Writes tile rows in linear order and uploads with `C3D_TexUpload`.
-
-The swizzle was validated byte-for-byte against tex3ds output for a 16×16 RGBA8888 image:
-
-- `Build3DS/test16.png`
-- `Build3DS/test16.bin`
-- Result: exact match (`match True`), including tile order.
-
-`C3D_TexUpload` is a raw copy into GPU memory (`C3D_TexLoadImage`), so the pre-tiled data is correct.
-
-#### Mesh path
-
-- Mesh shader uniforms are valid:
-  - `mvp=0 model=4 light=8 tint=9 uv=10 params=11`
-- `MeshGPUVertex` layout: position(3), normal(3), color(4), UV(2).
-- `BufInfo_Add(..., 4, 0x3210)` matches that layout.
-- Mesh draws are submitted; the world still does not appear.
-
-### `Engine/UI/UiRenderer.cpp`
-
-The bitmap font path needed several fixes for PICA:
-
-- The font atlas is stored **bottom-up** (rows swapped in `init`) before texture creation.
-- `drawUIQuad()` uses normal (non-flipped) V with that bottom-up atlas.
-- Glyph row is currently shifted:
+The mesh path used `viewProj_ * model`. With the engine's row-vector convention
+the model transform is applied first, so the composite must be `model * viewProj_`.
+The old order worked only for identity-model geometry (the track), which is why
+the track drew while karts vanished.
 
 ```cpp
-const int cellRow = (glyph / kColumns + 1) % kRows;
+const Mat4 mvp = model * viewProj_;
+C3D_Mtx c3dMvp = toC3D(mvp);
+C3D_Mtx c3dModel = toC3D(model);
 ```
 
-- Glyph quads now cover the full padded cell rather than only the advance width:
+### 2.4 Depth range and test
+
+The engine projection uses the OpenGL `[-w, w]` depth range; PICA200 expects
+`[-w, 0]`. Without a remap, everything past the middle of the frustum is
+clipped. `setCamera()` now composes:
 
 ```cpp
-const f32 cellW = std::max(1.0f, std::round(static_cast<f32>(kCellWidth) * scale));
-const f32 cellH = std::max(1.0f, std::round(static_cast<f32>(kCellHeight) * scale));
+Mat4 depth;
+depth.m[10] = 0.5f;
+depth.m[14] = -0.5f;
+
+viewProj_ = view_ * projection_ * depth * tilt;
 ```
 
-- 3DS minimum text scale raised to `1.0` (`legibleScale`).
+PICA stores depth reversed relative to OpenGL, so the mesh pass uses
+`GPU_GEQUAL` with the depth cleared to 0 (0 means "infinitely far"; near
+geometry stores a larger value and passes):
 
-These changes are what made the menu readable. The `+1` row shift is empirical and should be re-examined once 3D is fixed; it may point at an unresolved texture-coordinate convention.
+```cpp
+C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_ALL);
+```
 
-**Important:** content textures are not row-flipped. Only the UI font atlas is stored bottom-up. Billboard/sprite V orientation is still unverified.
+The clip-space 90° rotation (`tilt`) is still applied for the 3DS framebuffer
+orientation and is unchanged.
 
-### Other retained fixes
+### 2.5 Textures and clear colour — verified, not changed
 
-- Boot screen and deferred audio start are retained.
-- `GameApp` heap allocation retained.
-- Audio opens when `sdmc:/3ds/dspfirm.cdc` exists; otherwise the game runs silently.
-- `README.md`, `ARCHITECTURE.md`, `TASKS.md` were updated earlier for Citro3D/3DS status.
+Two experiments were tried and reverted after verification:
+
+- **Texture swizzle.** The existing tex3ds-style 8×8 "foursome" LUT in
+  `swizzleLut()` was compared byte-for-byte against `tex3ds -f rgba8888 -z none -r`
+  output for a 16×16 RGBA8888 image. It matched exactly (`match True`), including
+  tile order. Replacing it with a direct tile-order LUT scrambled the HUD font.
+  The shipped LUT is correct.
+- **Clear colour.** Raw framebuffer dumps are BGR8, not RGB. An apparent
+  orange-instead-of-blue sky was a dump-interpretation error, not an ABGR packing
+  error. `toClearColor()` was left unchanged.
+
+`Build3DS/analysis/dump.py` converts dumps correctly (swap B/R, rotate 90° CCW,
+upscale 2×):
+
+```python
+from PIL import Image
+raw = open(sys.argv[1], 'rb').read()
+im = Image.frombytes('RGB', (240, 400), raw)
+r, g, b = im.split()
+im = Image.merge('RGB', (b, g, r))          # buffer is BGR8
+im = im.rotate(90, expand=True)            # framebuffer is stored rotated
+im = im.resize((im.width * 2, im.height * 2), Image.NEAREST)
+im.save(sys.argv[2])
+```
 
 ---
 
-## 3. Temporary debug code still in the tree
+## 3. Input fixes
 
-Remove these before considering the port shippable:
+### 3.1 Drift / item mapping
 
-1. **Auto-start race** in `Platforms/Nintendo3DS/main_3ds.cpp`:
-   ```cpp
-   game->startRaceForTest(); // DEBUG: boot straight into a race
-   ```
+`Platforms/PC/SDLPlatform.cpp` had drift and item on the wrong shoulders. They
+now match the on-screen glyphs and the usual kart-game layout:
 
-2. **Framebuffer dumps** in `Citro3DRenderer::endFrame()`:
-   - Writes `sdmc:/top_10.raw` and `sdmc:/top_60.raw`.
-   - Logs draw counts.
+```cpp
+// Matches the on-screen glyphs and the usual kart-game layout: the right
+// shoulder drifts, the left shoulder fires the item.
+held_[static_cast<int>(Action::Drift)] = (held & (KEY_R | KEY_ZR)) != 0;
+held_[static_cast<int>(Action::Item)] = (held & (KEY_L | KEY_ZL)) != 0;
+```
 
-3. **Diagnostic logs** in `Citro3DRenderer::init()`:
-   - Render target / framebuffer dimensions.
-   - Mesh uniform locations.
+### 3.2 A confirm / B back edge detection
 
-4. **Raw dump processing artifacts** under
-   `Build3DS/azahar-test/azahar-windows-msvc-2127.1/`:
-   - `user/sdmc/top_*.raw`
-   - `user/sdmc/font.rgba`
-   - `top*.png`, `font_src*.png`, `race_*.png`, `cellfix.png`, `menu_clean.png`, `flip*.png`, `rowshift.png`, `atlas_*.png`
+A confirm did not work in menus while the X debug overlay did. The cause:
+confirm/back used `hidKeysDown()`, but SDL's 3DS backend already scans input
+while polling events, so by the time the game scanned again no key was "newly
+pressed" and `hidKeysDown()` was always empty. Debug worked because it used
+`pressed(Action::Debug)`, which derives edges from held-state transitions.
 
-5. **Validation artifacts**:
-   - `Build3DS/test16.png`
-   - `Build3DS/test16.bin`
+Confirm/back now use the same mechanism:
 
-6. **Portable Azahar test copy**:
-   - `Build3DS/azahar-test/` (~186 MB)
+```cpp
+input_.confirmPressed = pressed(Action::Confirm);
+input_.backPressed = pressed(Action::Back);
+```
 
-7. **Video inspection server**:
-   - `Build3DS/video-check/` (~626 KB; `serve.py`, `index.html`, `boot.webm`, `frame.png`)
+where `pressed()` is `held_[index] && !previousHeld_[index]`. This applies to
+both the 3DS scan path and the standard SDL keyboard/gamepad path.
 
-Disk state at pause (D:): **683 GB total, 606 GB used, 78 GB free (89%)**. No disk overflow occurred. Cleaning the items above frees roughly 190 MB without touching the build output.
+### 3.3 Device-aware UI glyph hints
+
+Hardcoded keyboard hints (`ENTER`, `ESC`, `F1`, `R`) were replaced with
+`glyphHint(...)` calls throughout `Game/GameApp.cpp`, so 3DS menus show A/B/X/Y
+glyphs. Two new glyph entries were added:
+
+- `Engine/Platform/Platform.h`: `InputGlyph::Debug` and `InputGlyph::Restart`.
+- `Engine/Platform/Platform.cpp`: labels across keyboard, Xbox, PlayStation,
+  Nintendo and Generic mappings in both presets. Keyboard `Debug` → `F1`,
+  `Restart` → `R`; Nintendo `Debug`/`Restart` → `X`/`Y` (preset-dependent);
+  PlayStation `Debug`/`Restart` → `TRIANGLE`/`SQUARE`.
+
+Affected strings include the main menu footer, racer select, replay skip,
+results screen and race HUD, e.g.:
+
+```cpp
+std::string("UP / DOWN  -  SELECT      ") + glyphHint(InputGlyph::Confirm) +
+    "  -  CONFIRM      " + glyphHint(InputGlyph::Debug) + "  -  OVERLAY"
+```
 
 ---
 
-## 4. Race-world investigation so far
+## 4. Audio-load optimisation (first-seconds FPS)
 
-The race path submits geometry but none of it appears. Experiments and outcomes:
+Timing instrumentation showed audio loading dominated the first frames:
+roughly 870–1100 ms per early frame, of which `SDL_LoadWAV` decoding/resampling
+was the largest part.
 
-| Matrix upload | Depth remap | Result |
-|---|---|---|
-| Transposed | No | No world (early builds) |
-| Transposed | Yes | No world |
-| Direct copy | Yes | HUD + one tiny world pixel |
-| Direct copy | No | HUD only (last build) |
+Retained changes:
 
-Findings:
-
-- HUD/UI uses clip-space directly and is unaffected by mesh matrices.
-- Mesh uniforms are found (not `-1`), so uniforms are not silently ignored.
-- 47 draws and 6702 triangles are submitted in the race.
-- The projection maps near/far to OpenGL `[-1,1]`; PICA expects `[-1,0]`. The remap used was:
+- `Platforms/PC/SDLPlatform.cpp` no longer resamples at load time. WAVs decode
+  to mono `AUDIO_S16SYS` at the file's own rate:
   ```cpp
-  Mat4 depth;
-  depth.m[10] = 0.5f;
-  depth.m[14] = -0.5f;
-  depth.m[15] = 1.0f;
-  viewProj_ = view_ * projection_ * depth * tilt;
+  SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq,
+                    AUDIO_S16SYS, 1, spec.freq);
   ```
-- With `C3D_DepthTest(true, GPU_LESS, ...)` and depth cleared to `0`, OpenGL-style positive depth fragments fail the test entirely. This is why the depth convention matters.
-- The mesh shader itself is valid and its uniforms resolve correctly.
+- `Platforms/PC/SDLPlatform.h` adds `SoundBuffer::rateScale`:
+  ```cpp
+  f32 rateScale = 1.0f;
+  ```
+- `SDLPlatform.cpp` computes it from the source/device rate ratio:
+  ```cpp
+  sound.rateScale = spec.freq > 0
+      ? static_cast<f32>(spec.freq) / static_cast<f32>(deviceRate)
+      : 1.0f;
+  ```
+- The mixer interpolates at playback time instead:
+  ```cpp
+  voice.position += static_cast<f64>(voice.pitch * sound->rateScale);
+  ```
 
-### Most likely next experiment
-
-Do not keep layering ad-hoc matrices. Replace the mesh MVP with a **Citro3D-native projection**, or prove the convention with a minimal known-good mesh:
-
-1. Build a temporary colored triangle/quad at known camera-space coordinates.
-2. Render it with a C3D `Mtx_PerspTilt` (or a hand-built PICA projection) and confirm it appears.
-3. Only then reconnect `GameApp`’s camera matrices.
-4. Re-test depth: PICA range, clear depth, `GPU_LESS`.
-5. Then verify billboard textures and V orientation.
-
-This isolates projection/depth from the game camera before chasing content.
+Result: worst-case load stalls dropped to roughly 400–500 ms. A single-read WAV
+loader was also implemented and benchmarked, but it did not improve timings and
+was reverted. **The remaining `SDL_LoadWAV` read cost is still a known issue**;
+loading remains staggered one sound per frame in `main_3ds.cpp` via
+`game->updateAudioLoading()`.
 
 ---
 
-## 5. Build and test commands
+## 5. Temporary debug code still in the tree
+
+Remove or guard these before considering the port shippable:
+
+1. **Framebuffer dumps** in `Citro3DRenderer::endFrame()`:
+   - Writes `sdmc:/top_10.raw`, `top_60.raw`, `top_150.raw`, `top_300.raw`.
+   - Logs draw counts.
+2. **Diagnostic logs** in `Citro3DRenderer::init()`:
+   - Render target / framebuffer dimensions.
+3. **Analysis artifacts** under `Build3DS/analysis/`:
+   - `dump.py`, `capture.ps1`, `seq.ps1`, `menu_dump.png` and other captures.
+4. **Older validation artifacts** under
+   `Build3DS/azahar-test/azahar-windows-msvc-2127.1/`:
+   - `user/sdmc/top_*.raw`, `user/sdmc/font.rgba`,
+   - `top*.png`, `font_src*.png`, `race_*.png`, `cellfix.png`, `menu_clean.png`,
+     `flip*.png`, `rowshift.png`, `atlas_*.png`.
+5. **Old swizzle validation files**:
+   - `Build3DS/test16.png`, `Build3DS/test16.bin`.
+6. **Portable Azahar test copy**: `Build3DS/azahar-test/` (~186 MB).
+7. **Video inspection server**: `Build3DS/video-check/` (~626 KB).
+
+The temporary auto-start race line (`game->startRaceForTest()`) and all temporary
+frame-timing diagnostics have already been removed; normal boot returns to the
+menu.
+
+---
+
+## 6. Build and test commands
 
 Build:
 
@@ -270,30 +354,38 @@ cd Build3DS/azahar-test/azahar-windows-msvc-2127.1
   "D:/project_source/ObjectKart/Build3DS/Platforms/Nintendo3DS/ObjectKart3DS.3dsx"
 ```
 
-Raw framebuffer dump (currently automatic at frames 10 and 60):
+Raw framebuffer dumps are automatic at frames 10, 60, 150 and 300:
 
 ```text
 user/sdmc/top_10.raw
 user/sdmc/top_60.raw
+user/sdmc/top_150.raw
+user/sdmc/top_300.raw
 ```
 
-Format: 240×400, 3 bytes/pixel, BGR8. Rotate 90° counter-clockwise and swap B/R to view upright.
+Format: 240×400, 3 bytes/pixel, BGR8. Rotate 90° counter-clockwise and swap B/R
+to view upright (`Build3DS/analysis/dump.py`).
 
 ---
 
-## 6. Suggested resume order
+## 7. Suggested resume order
 
-1. Remove the temporary auto-start race and raw dumps only after fixing the world, or keep them behind a single `#ifdef OK_3DS_DEBUG` block.
-2. Resolve mesh projection/depth with a minimal known-good geometry test.
-3. Verify track/kart meshes visible and upright.
-4. Verify billboard/sprite textures (V orientation, alpha).
-5. Verify driving input, item use, pause, results.
-6. Test on physical hardware if available.
-7. Clean `Build3DS/azahar-test`, `Build3DS/video-check`, and raw/PNG dumps.
-8. Update `README.md`, `ARCHITECTURE.md`, and `TASKS.md` with final status.
+1. Verify billboard/sprite textures (V orientation, alpha).
+2. Reduce the remaining `SDL_LoadWAV` read cost for the first seconds of play.
+3. Move debug dumps and logs behind a single `#ifdef OK_3DS_DEBUG` block.
+4. Clean `Build3DS/azahar-test`, `Build3DS/video-check`, `Build3DS/analysis`
+   and raw/PNG dumps.
+5. Test on physical hardware if available.
 
 ---
 
-## 7. Short summary
+## 8. Short summary
 
-The 3DS port now boots, runs the game, and renders a **correct, readable menu** in the actual emulated framebuffer. Texture tiling/ABGR, screen rotation, font atlas orientation, UI cell sizing, and heap allocation are fixed. The remaining blocker is the **3D world transform/depth path**: geometry is submitted but not visible. The port is paused here.
+The 3DS port now boots, runs the game, renders the **full 3D race world** in the
+actual emulated framebuffer, accepts all mapped input (user-confirmed), and
+loads audio with reduced startup stalls. The original "weird render" was two
+problems: an LCD
+double-buffering/frame-sync mismatch producing stripes, and a mesh transform/depth
+path that discarded or misplaced world geometry. Both are fixed. Remaining work
+is cleanup of debug artifacts, verification of sprite V orientation, further
+audio-load optimisation and a physical hardware test.

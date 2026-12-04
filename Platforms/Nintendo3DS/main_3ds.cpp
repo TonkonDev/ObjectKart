@@ -76,7 +76,6 @@ int main(int, char**)
         return 3;
     }
     ok::log::info("3DS boot: game initialized");
-    game->startRaceForTest(); // DEBUG: boot straight into a race
 
     // Audio is opened and its recorded samples are converted after the menu
     // is already visible, so the DSP/decoder cannot hold the boot screen.

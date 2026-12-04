@@ -269,3 +269,66 @@
   headless race finishes all 8 karts (47.3-59.0 s), determinism PASS, smoke
   test 180 frames. Visual playtest and shortcut-route AI are not done (track
   format has no shortcut metadata).
+
+## 2026-12-04 — Nintendo 3DS render, input and audio-load fixes
+
+### Weird render / striping
+
+* Root cause was two separate problems: an LCD display-path mismatch produced
+  stripes even with a flat clear colour, and the mesh transform/depth path
+  discarded or misplaced all world geometry.
+* Display: `gfxSetDoubleBuffering(GFX_TOP, false)` and
+  `gfxSetScreenFormat(GFX_TOP, GSP_BGR8_OES)` before creating the Citro3D render
+  target; switched `C3D_FrameBegin` from `C3D_FRAME_NONBLOCK` to
+  `C3D_FRAME_SYNCDRAW`; added a `frameSkipped_` guard so a refused frame does not
+  append commands to an unstarted buffer or call `C3D_FrameEnd`.
+* Matrix upload: `toC3D()` now transposes and writes `.x/.y/.z/.w` explicitly.
+  `C3D_FVec` stores components as `(w, z, y, x)`, so the previous raw float copy
+  scrambled every matrix row.
+* Matrix order: mesh MVP changed from `viewProj_ * model` to `model * viewProj_`
+  for the engine's row-vector convention. The old order worked only for
+  identity models (track), which is why karts vanished.
+* Depth: added a PICA `[-w, 0]` remap in `setCamera()`
+  (`depth.m[10] = 0.5f`, `depth.m[14] = -0.5f`) and switched the mesh depth test
+  to `GPU_GEQUAL`. The full 3D world (sky, road, grass, barriers, karts, HUD)
+  now renders in Azahar.
+* Verified and reverted two wrong turns: the shipped tex3ds 8x8 swizzle matches
+  `tex3ds` byte-for-byte (replacing it broke the font), and the orange-sky raw
+  dump was a BGR-vs-RGB interpretation error, not a clear-colour bug.
+* Tried and reverted right-eye output; it was not the cause of the striping.
+
+### Input
+
+* Swapped 3DS shoulder mapping: R/ZR drift, L/ZL item, to match the on-screen
+  glyph hints.
+* A confirm / B back now derive edges from held-state transitions
+  (`pressed(Action::Confirm)` / `pressed(Action::Back)`). `hidKeysDown()` was
+  always empty because SDL's 3DS backend had already consumed input while
+  polling events; X debug overlay worked because it already used `pressed()`.
+* Added `InputGlyph::Debug` and `InputGlyph::Restart` and replaced hardcoded
+  keyboard hints in menus/HUD with `glyphHint(...)`, so 3DS shows A/B/X/Y.
+* Rebuilt successfully (`[100%] Built target ObjectKart3DS`) and generated a
+  menu raw dump (`Build3DS/analysis/menu_dump.png`); final manual visual review
+  of input behaviour is still outstanding.
+
+### First-seconds FPS / audio load
+
+* Timing showed audio loading dominated early frames (~870-1100 ms each).
+* Removed load-time resampling: WAVs decode to mono s16 at their native rate;
+  added `SoundBuffer::rateScale` and the mixer advances by
+  `voice.pitch * rateScale`. Worst stalls dropped to ~400-500 ms.
+* A single-read WAV loader was implemented and benchmarked but did not help;
+  it was reverted. `SDL_LoadWAV` read cost remains.
+
+### Debug state
+
+* Temporary auto-start race and frame-timing diagnostics were removed during
+  the investigation; normal boot returns to the menu.
+* Raw framebuffer dumps remain automatic at frames 10/60/150/300, with logs in
+  `Citro3DRenderer::init()`/`endFrame()`; `Build3DS/analysis/` holds temporary
+  capture/conversion scripts and images. Cleanup is still pending.
+* Updated `NINTENDO3DS_PORT_STATUS.md` (full rewrite), `README.md`, `TASKS.md`,
+  `ARCHITECTURE.md` and this work log to reflect the current state.
+* User confirmed the 3DS input fixes are working in Azahar (A confirm, B back,
+  drift, item and glyph hints). Removed manual input verification from the
+  outstanding-work list in `NINTENDO3DS_PORT_STATUS.md` and `TASKS.md`.

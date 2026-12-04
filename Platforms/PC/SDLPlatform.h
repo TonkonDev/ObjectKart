@@ -109,6 +109,10 @@ private:
     struct SoundBuffer {
         std::vector<s16> samples;
         f32 gain = 1.0f;  // loudness-normalised once at load
+        // Source rate divided by the device rate. The mixer already
+        // interpolates between samples, so playing a 44.1 kHz file on a
+        // 22.05 kHz device is just a step of 2.0 - no resampling at load time.
+        f32 rateScale = 1.0f;
     };
     // A voice carries its own smoothed parameters. The audio thread moves them
     // toward their targets per sample, so control-rate updates never click.

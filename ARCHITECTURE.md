@@ -46,23 +46,32 @@ and 3DS with a platform-specific renderer and entry point.
 
 ## Math and matrices
 
-Matrices are row-vector (`v' = v * M`) with translation in `m[12..14]`, matching
-Citro3D conventions. Transform chains read left to right in application order:
+Matrices are row-vector (`v' = v * M`) with translation in `m[12..14]`. Transform
+chains read left to right in application order:
 
 ```cpp
 scale * rotationX(pitch) * rotationZ(lean) * rotationY(yaw) * translation(position)
 ```
 
-OpenGL expects column-vector matrices, so the PC backend uploads with
-`glUniformMatrix4fv(..., GL_FALSE, ...)` (transpose). `lookAt` builds its basis in
-the matrix columns for the same reason.
+Backend uploads transpose for column-vector consumers. The PC renderer uses
+`glUniformMatrix4fv(..., GL_FALSE, ...)`; `lookAt` builds its basis in the matrix
+columns for the same reason. The 3DS renderer's `toC3D()` must also write through
+`C3D_FVec`'s `.x/.y/.z/.w` fields, because those fields are stored in memory as
+`(w, z, y, x)` — a raw float copy scrambles the matrix. Mesh MVP composition
+follows the row-vector order `model * viewProj`, not `viewProj * model`.
+
+The 3DS path additionally remaps the OpenGL `[-w, w]` projection depth into
+PICA200's `[-w, 0]` range and uses `GPU_GEQUAL` for meshes, because PICA stores
+depth reversed relative to OpenGL. With depth cleared to 0 ("infinitely far"),
+near geometry stores larger values and passes the `GEQUAL` test. The UI pass uses
+clip-space coordinates directly and is unaffected by the mesh depth path.
 
 ## Rendering contract
 
 `Renderer` exposes meshes, textures, 3D draws, camera-facing billboards and a 2D
 UI pass. `Vertex` carries position, normal, colour, UV and a reserved `uv2`
-lightmap channel; the planned 3DS backend can bake the same information into
-vertex colours. `MeshBuilder` generates procedural geometry (track, karts,
+lightmap channel; the 3DS backend bakes the same information into vertex
+colours. `MeshBuilder` generates procedural geometry (track, karts,
 scenery, item boxes, projectiles) into a single vertex/index buffer per logical
 object to keep draw calls low.
 
@@ -165,15 +174,24 @@ back to defaults, and missing sprite atlases produce generated placeholders.
 
 Input is abstracted through `InputState`: keyboard and gamepad both feed the
 same actions (drift on R1/R2, item on L1/L2, triggers included), so gameplay is
-identical across platforms.
+identical across platforms. On 3DS, R/ZR drift and L/ZL item match the on-screen
+glyphs. Menu confirm/back edges are derived from held-state transitions on all
+platforms — `hidKeysDown()` is unusable on 3DS because SDL's backend has already
+scanned input during event polling. UI hint strings use `InputGlyph` so each
+device shows its own button names (A/B/X/Y on Nintendo).
 
 `Platforms/Nintendo3DS` supplies:
 
 1. `SDLPlatform` (shared with PC) using libctru buttons and circle pad, with
    video/timer init separated from audio init so DSP work cannot block boot.
-2. `Citro3DRenderer`, a `Renderer` implemented with Citro3D. Misc transforms and
-   lighting run in a PICA200 vertex shader; textures are padded to
-   power-of-two and UVs scaled; billboards and UI use the CPU projection path.
+2. `Citro3DRenderer`, a `Renderer` implemented with Citro3D. Transforms and
+   lighting run in a PICA200 vertex shader; textures are padded to power-of-two,
+   converted to PICA RGBA8 byte order and tiled with the tex3ds 8x8 swizzle;
+   billboards and UI use the CPU projection path. The top screen is explicitly
+   single-buffered (`gfxSetDoubleBuffering(GFX_TOP, false)`) and frames begin
+   with `C3D_FRAME_SYNCDRAW`, with a `frameSkipped_` guard for refused frames.
+   Meshes use the PICA depth remap and `GPU_GEQUAL` described above; the UI pass
+   renders after the depth-sorted 3D pass.
 3. A 3DS-specific `main_3ds.cpp`, staged boot screen, ROMFS content root and
    on-SD log at `sdmc:/objectkart.log`.
 4. `CMakeLists.txt` under a `CMAKE_SYSTEM_NAME STREQUAL "Nintendo3DS"` branch,

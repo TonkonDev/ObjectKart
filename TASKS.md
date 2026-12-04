@@ -84,6 +84,19 @@ verification or tuning, `[ ]` not started.
 - [~] Performance/memory budget pass: `--perf-report` measures struct sizes,
       pool capacities and step timing (0.04 ms/step on PC); 3DS backend still pending
 - [x] Build and run in Azahar (hardware still untested)
+- [x] Fix striped/corrupted 3DS display: single-buffer the top screen, use
+      `C3D_FRAME_SYNCDRAW`, skip frames when `C3D_FrameBegin` fails
+- [x] Fix 3D world render: correct `C3D_FVec` field-order transpose in `toC3D`,
+      `model * viewProj_` row-vector order, PICA depth remap and `GPU_GEQUAL`
+- [x] Verify tex3ds texture swizzle byte-for-byte and preserve it
+- [x] 3DS input: R/ZR drift, L/ZL item, A/B confirm/back derived from held-state
+      transitions instead of `hidKeysDown()` (user-confirmed working in Azahar)
+- [x] Device-aware UI glyph hints (`Debug`/`Restart`) so 3DS menus show A/B/X/Y
+- [~] Reduce first-seconds FPS stalls: removed load-time audio resampling and
+      added mixer-side `rateScale`; remaining `SDL_LoadWAV` read cost unresolved
+- [~] Verify billboard/sprite V orientation on 3DS
+- [ ] Remove/guard debug framebuffer dumps and diagnostic logs; clean
+      `Build3DS/analysis`, `Build3DS/azahar-test`, `Build3DS/video-check`
 
 ## Milestone 3.5 – Modes
 

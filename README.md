@@ -20,7 +20,7 @@ generated placeholder sprites instead of crashing.
 | AI opponents (racing line, drift, items, rubber-band) | Working, tuning ongoing |
 | Item boxes, bolt / boost / shield | Working |
 | HUD, minimap, menus, pause, results | Working |
-| Nintendo 3DS backend (Citro3D) | Builds to `.3dsx`; boots and renders races in Azahar, hardware untested |
+| Nintendo 3DS backend (Citro3D) | Builds to `.3dsx`; boots and renders menus and full 3D races in Azahar, hardware untested |
 | Audio (engine/mixer/settings) | Partial: music and remaining cues not started |
 | Real art assets, save data | Not started |
 
@@ -60,7 +60,15 @@ Output: `Build3DS/Platforms/Nintendo3DS/ObjectKart3DS.3dsx`. `Content/` is
 embedded as ROMFS, so copying the single `.3dsx` to the SD card is enough.
 
 3DS controls: A accelerate/confirm, B brake/back, circle pad or D-pad steer,
-L/ZL drift, R/ZR item, Y look behind, Start pause, Select restart, X debug.
+R/ZR drift, L/ZL item, Y look behind, Start pause, Select restart, X debug.
+Menus and HUD hints use device-specific glyphs (A/B/X/Y) instead of keyboard
+key names, so confirm, back, overlay and restart are labelled correctly.
+
+Audio is loaded one sound per frame after the menu appears. Load-time resampling
+was removed: WAVs are decoded at their native rate and the mixer scales playback
+with `SoundBuffer::rateScale`. This cut the worst startup stalls from roughly
+870–1100 ms to 400–500 ms per early frame; the remaining `SDL_LoadWAV` read cost
+is still being worked on.
 
 ## Run
 
@@ -169,8 +177,13 @@ pickup/use. Current result: 464 checks, 0 failures; 3/3 CTest targets pass.
 
 ## Known limitations
 
-* The 3DS build was tested in the Azahar emulator (menu, audio and a race render),
-  but not on physical hardware.
+* The 3DS build was tested in the Azahar emulator (menu, full 3D race render,
+  audio and input), but not on physical hardware.
+* On 3DS, `SDL_LoadWAV` still stalls the first seconds of play (roughly 400–500 ms
+  on the worst early frames) even after removing load-time resampling.
+* 3D sprite/billboard texture V orientation has not been verified on 3DS.
+* Debug framebuffer dumps and diagnostic logs remain in the 3DS renderer; see
+  `NINTENDO3DS_PORT_STATUS.md` for the cleanup list.
 * Azahar needs a `dspfirm.cdc` file in `sdmc:/3ds/` for audio; without it the game
   still runs silently. Azahar accepts an empty dummy file for this.
 * The 3DS renderer uses Citro3D. Meshes are transformed and lit by a PICA200

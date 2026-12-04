@@ -22,6 +22,7 @@ constexpr f32 kNearW = 0.08f;
 
 // Exact in-tile permutation used by tex3ds (two levels of "foursome" swaps).
 // A 64-entry lookup maps a row-major source texel to its GPU destination.
+// Verified against `tex3ds -f rgba8888 -r` output for a 16x16 image.
 const u8* swizzleLut()
 {
     static u8 lut[64];
@@ -64,9 +65,18 @@ struct MeshGPUVertex {
 
 C3D_Mtx toC3D(const Mat4& matrix)
 {
-    // Both Mat4 and C3D_Mtx use row-vector convention (translation in row 3).
+    // Mat4 is row-vector (translation in row 3) and indexed as m[row * 4 + col].
+    // Citro3D's shaders consume a column-vector matrix (translation in column 3),
+    // so this transposes. It must also write through the x/y/z/w fields because
+    // C3D_FVec stores its components in memory as (w, z, y, x): copying the raw
+    // floats scrambles every row, which is why the world never appeared.
     C3D_Mtx result;
-    for (int i = 0; i < 16; ++i) result.m[i] = matrix.m[i];
+    for (int column = 0; column < 4; ++column) {
+        result.r[column].x = matrix.m[0 * 4 + column];
+        result.r[column].y = matrix.m[1 * 4 + column];
+        result.r[column].z = matrix.m[2 * 4 + column];
+        result.r[column].w = matrix.m[3 * 4 + column];
+    }
     return result;
 }
 
@@ -120,6 +130,12 @@ bool Citro3DRenderer::init(void* nativeWindow, int width, int height)
         log::error("3DS: Citro3D initialization failed");
         return false;
     }
+
+    // libctru/SDL may leave the LCD double buffered. Citro3D renders into a
+    // single framebuffer, so an alternating LCD buffer would show a frame the
+    // game never wrote.
+    gfxSetDoubleBuffering(GFX_TOP, false);
+    gfxSetScreenFormat(GFX_TOP, GSP_BGR8_OES);
 
     target_ = C3D_RenderTargetCreate(height_, width_, GPU_RB_RGBA8,
                                      GPU_RB_DEPTH24_STENCIL8);
@@ -410,7 +426,14 @@ void Citro3DRenderer::beginFrame(const Color& clearColor)
     uiTriangles_.clear();
     vboUsed_ = 0;
 
-    C3D_FrameBegin(C3D_FRAME_NONBLOCK);
+    // C3D_FRAME_NONBLOCK fails when the previous frame is still on the GPU.
+    // Continuing anyway would append commands to a buffer that was never
+    // started, so skip the whole frame instead.
+    if (!C3D_FrameBegin(C3D_FRAME_SYNCDRAW)) {
+        frameSkipped_ = true;
+        return;
+    }
+    frameSkipped_ = false;
     C3D_RenderTargetClear(target_, C3D_CLEAR_ALL, toClearColor(clearColor), 0);
     C3D_FrameDrawOn(target_);
     C3D_BindProgram(&program_);
@@ -430,7 +453,16 @@ void Citro3DRenderer::setCamera(const Mat4& view, const Mat4& projection, const 
     tilt.m[1] = -1.0f;
     tilt.m[4] = 1.0f;
     tilt.m[5] = 0.0f;
-    viewProj_ = view_ * projection_ * tilt;
+
+    // PICA200 clips depth to [-w, 0] and maps that range to a 0..1 depth
+    // buffer, while the engine's projection produces the OpenGL [-w, w] range.
+    // Without this remap every fragment past the middle of the frustum is
+    // clipped away and the world never appears.
+    Mat4 depth;
+    depth.m[10] = 0.5f;
+    depth.m[14] = -0.5f;
+
+    viewProj_ = view_ * projection_ * depth * tilt;
     cameraRight_ = Vec3(view_.m[0], view_.m[4], view_.m[8]);
     if (lengthSq(cameraRight_) < 1e-5f) cameraRight_ = Vec3(1.0f, 0.0f, 0.0f);
     cameraRight_ = normalize(cameraRight_);
@@ -537,7 +569,10 @@ void Citro3DRenderer::drawMesh(MeshHandle mesh, const Mat4& model, const Materia
     const f32 uScale = textureData ? textureData->uScale : 1.0f;
     const f32 vScale = textureData ? textureData->vScale : 1.0f;
 
-    const Mat4 mvp = viewProj_ * model;
+    // Row-vector convention: the model transform is applied first, so the
+    // composite is model * viewProj. Multiplying the other way round only works
+    // for identity models, which is why the track drew and every kart vanished.
+    const Mat4 mvp = model * viewProj_;
     C3D_Mtx c3dMvp = toC3D(mvp);
     C3D_Mtx c3dModel = toC3D(model);
 
@@ -548,7 +583,11 @@ void Citro3DRenderer::drawMesh(MeshHandle mesh, const Mat4& model, const Materia
     BufInfo_Add(bufInfo, data.gpuVertices, sizeof(MeshGPUVertex), 4, 0x3210);
     C3D_TexBind(0, tex);
     C3D_AlphaTest(true, GPU_GREATER, 0);
-    C3D_DepthTest(true, GPU_LESS, GPU_WRITE_ALL);
+    // PICA depth is reversed relative to OpenGL: the remap above maps near to
+    // -1 and far to 0, which the hardware stores as near = 1, far = 0. GEQUAL
+    // therefore keeps the closest fragment, and clearing to 0 means "infinitely
+    // far" so the clear value never occludes anything.
+    C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_ALL);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
                    GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
 
@@ -755,11 +794,18 @@ void Citro3DRenderer::endUI()
 void Citro3DRenderer::endFrame()
 {
     if (!isReady()) return;
+    if (frameSkipped_) {
+        // No frame was begun, so there is nothing to submit or end.
+        triangles_.clear();
+        uiTriangles_.clear();
+        return;
+    }
     flushTriangles();
     flushUI();
     C3D_FrameEnd(0);
     static int debugFrames = 0;
-    if (++debugFrames == 10 || debugFrames == 60) {
+    ++debugFrames;
+    if (debugFrames == 10 || debugFrames == 60 || debugFrames == 150 || debugFrames == 300) {
         u16 fbWidth = 0, fbHeight = 0;
         u8* fb = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, &fbWidth, &fbHeight);
         if (fb) {
