@@ -163,22 +163,37 @@ class CharEditor(tk.Tk):
 
         self._build_ui()
         self.bind_all('<Control-z>', lambda e: self.undo())
+        self.bind_all('<Control-n>', lambda e: self.new_char())
+        self.bind_all('<Control-o>', lambda e: self.open_json())
+        self.bind_all('<Control-s>', lambda e: self.save_json())
+        self.bind_all('<Control-r>', lambda e: self.reset_char())
         self._load_fields_from_data()
         self.preview.redraw()
+        # status bar
+        self.status_var = tk.StringVar(value="Ready")
+        ttk.Label(self, textvariable=self.status_var, relief=tk.SUNKEN, anchor="w").pack(side=tk.BOTTOM, fill=tk.X)
 
     # ---------- UI ----------
     def _build_ui(self):
         # top toolbar
         bar = ttk.Frame(self)
         bar.pack(side=tk.TOP, fill=tk.X, padx=6, pady=4)
-        ttk.Button(bar, text="New", command=self.new_char).pack(side=tk.LEFT, padx=2)
-        ttk.Button(bar, text="Open JSON", command=self.open_json).pack(side=tk.LEFT, padx=2)
-        ttk.Button(bar, text="Save JSON", command=self.save_json).pack(side=tk.LEFT, padx=2)
-        ttk.Button(bar, text="Load Atlas", command=self.load_atlas).pack(side=tk.LEFT, padx=2)
-        ttk.Button(bar, text="Export Mod Pack", command=self.export_pack).pack(side=tk.LEFT, padx=2)
-        ttk.Button(bar, text="Validate", command=self.validate).pack(side=tk.LEFT, padx=2)
-        ttk.Button(bar, text="Undo", command=self.undo).pack(side=tk.LEFT, padx=2)
-        ttk.Button(bar, text="Create Atlas", command=self.create_atlas_from_images).pack(side=tk.LEFT, padx=2)
+        # File group
+        ttk.Label(bar, text="File:").pack(side=tk.LEFT, padx=(2, 0))
+        ttk.Button(bar, text="New", command=self.new_char).pack(side=tk.LEFT, padx=1)
+        ttk.Button(bar, text="Open", command=self.open_json).pack(side=tk.LEFT, padx=1)
+        ttk.Button(bar, text="Save", command=self.save_json).pack(side=tk.LEFT, padx=1)
+        ttk.Button(bar, text="Reset", command=self.reset_char).pack(side=tk.LEFT, padx=1)
+        ttk.Separator(bar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=4)
+        # Atlas group
+        ttk.Label(bar, text="Atlas:").pack(side=tk.LEFT, padx=(2, 0))
+        ttk.Button(bar, text="Load", command=self.load_atlas).pack(side=tk.LEFT, padx=1)
+        ttk.Button(bar, text="Create", command=self.create_atlas_from_images).pack(side=tk.LEFT, padx=1)
+        ttk.Separator(bar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=4)
+        # Actions group
+        ttk.Button(bar, text="Validate", command=self.validate).pack(side=tk.LEFT, padx=1)
+        ttk.Button(bar, text="Export", command=self.export_pack).pack(side=tk.LEFT, padx=1)
+        ttk.Button(bar, text="Undo", command=self.undo).pack(side=tk.LEFT, padx=1)
 
         # main paned
         paned = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
@@ -275,7 +290,7 @@ class CharEditor(tk.Tk):
         row("default_emotion", lambda p: ttk.Entry(p, textvariable=self.v_defemo))
 
         # trace updates to preview
-        for v in (self.v_color, self.v_height, self.v_name):
+        for v in (self.v_color, self.v_height, self.v_name, self.v_mount):
             v.trace_add("write", lambda *a: self.preview.redraw())
 
     def _load_fields_from_data(self):
@@ -366,10 +381,27 @@ class CharEditor(tk.Tk):
 
     def new_char(self):
         self.char_data = deep_copy(DEFAULT_CHAR) if DEFAULT_CHAR else {}
-        self._push_undo()
+        self._undo_stack = [deep_copy(self.char_data)]
+        self.atlas_path = None
+        self.atlas_img = None
+        self.atlas_tk = None
         self._load_fields_from_data()
         self.preview.set_char(self.char_data)
         self._refresh_atlas()
+        self.status_var.set("New character created")
+
+    def reset_char(self):
+        if not messagebox.askyesno("Reset", "Discard all changes and reset to template defaults?"):
+            return
+        self.char_data = deep_copy(DEFAULT_CHAR) if DEFAULT_CHAR else {}
+        self._undo_stack = [deep_copy(self.char_data)]
+        self.atlas_path = None
+        self.atlas_img = None
+        self.atlas_tk = None
+        self._load_fields_from_data()
+        self.preview.set_char(self.char_data)
+        self.atlas_canvas.delete("all")
+        self.status_var.set("Reset to template defaults")
 
     def create_atlas_from_images(self):
         if not HAS_PIL:
@@ -421,12 +453,9 @@ class CharEditor(tk.Tk):
         self.v_wheel_frame.set(-1)
         self._collect_data()
         self._refresh_atlas()
+        self.status_var.set(f"Atlas created: {len(norm)} frames -> {cols}x{rows}, saved {os.path.basename(out)}")
         messagebox.showinfo("Atlas created",
                             f"{len(norm)} frames -> {cols}x{rows} grid, frame {fw}x{fh}.\nSaved: {out}")
-        self.char_data = deep_copy(DEFAULT_CHAR) if DEFAULT_CHAR else {}
-        self._load_fields_from_data()
-        self.preview.set_char(self.char_data)
-        self._refresh_atlas()
 
     def open_json(self):
         path = filedialog.askopenfilename(filetypes=[("JSON", "*.json")])
@@ -434,7 +463,9 @@ class CharEditor(tk.Tk):
             return
         with open(path, encoding="utf-8") as f:
             self.char_data = json.load(f)
+        self._undo_stack = [deep_copy(self.char_data)]
         self._load_fields_from_data()
+        self.status_var.set(f"Loaded: {os.path.basename(path)}")
         self.preview.set_char(self.char_data)
         # try load atlas relative
         sp = self.char_data.get("sprites", {})
@@ -454,6 +485,7 @@ class CharEditor(tk.Tk):
         with open(path, "w", encoding="utf-8") as f:
             json.dump(d, f, indent=2)
             f.write("\n")
+        self.status_var.set(f"Saved: {os.path.basename(path)}")
         messagebox.showinfo("Saved", path)
 
     def load_atlas(self):
