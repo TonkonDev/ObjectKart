@@ -1,0 +1,105 @@
+[   0.184131] Input <Info> input_common\udp\client.cpp:InputCommon::CemuhookUDP::Client::StartCommunication:206: Starting communication with UDP input server on 127.0.0.1:26760
+[   0.198962] Frontend <Info> citra_qt\citra_qt.cpp:GMainWindow::GMainWindow:472: Azahar Version: 2127.1 | HEAD-b354888
+[   0.198970] Frontend <Info> citra_qt\citra_qt.cpp:GMainWindow::GMainWindow:477: Build Variant: MSVC
+[   0.198971] Frontend <Info> citra_qt\citra_qt.cpp:GMainWindow::GMainWindow:492: Host CPU: 12th Gen Intel(R) Core(TM) i5-12400F | AVX2 | FMA
+[   0.199109] Frontend <Info> citra_qt\citra_qt.cpp:GMainWindow::GMainWindow:494: Host OS: Windows 11 Version 23H2 (Build 22631.3447)
+[   0.199126] Frontend <Info> citra_qt\citra_qt.cpp:GMainWindow::GMainWindow:497: Host RAM: 15.84 GiB
+[   0.199130] Frontend <Info> citra_qt\citra_qt.cpp:GMainWindow::GMainWindow:498: Host Swap: 15.84 GiB
+[   0.665558] Frontend <Info> citra_qt\citra_qt.cpp:GMainWindow::BootGame:1605: Azahar starting...
+[   0.667553] Config <Info> common\settings.cpp:Settings::LogSettings:88: Azahar Configuration:
+[   0.667559] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Core_UseCpuJit: true
+[   0.667561] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Core_UseFastInterp: true
+[   0.667561] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Core_CPUClockPercentage: 100
+[   0.667562] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Controller_UseArticController: false
+[   0.667564] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_UseGLES: false
+[   0.667565] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_GraphicsAPI: OpenGL
+[   0.667566] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_AsyncShaders: false
+[   0.667567] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_AsyncPresentation: true
+[   0.667567] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_SpirvShaderGen: true
+[   0.667568] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_DisableSpirvOptimizer: true
+[   0.667568] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_Debug: false
+[   0.667569] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_PicaDebugging: false
+[   0.667569] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_UseHwShader: true
+[   0.667570] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_ShadersAccurateMul: true
+[   0.667570] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_UseShaderJit: true
+[   0.667571] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_UseResolutionFactor: 1
+[   0.667572] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_SampleCount: 0
+[   0.667572] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_UseIntegerScaling: false
+[   0.667574] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_FrameLimit: 100
+[   0.667575] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_VSyncNew: true
+[   0.667575] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_SkipDuplicateFrames: false
+[   0.667576] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_UseLimitFramesAheadOfGPU: false
+[   0.667576] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_PostProcessingShader: None (builtin)
+[   0.667577] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_FilterMode: true
+[   0.667577] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_TextureFilter: None
+[   0.667578] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_TextureSampling: GameControlled
+[   0.667580] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_DelayGameRenderThreadUs: 0
+[   0.667580] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_Simulate3DSGPUTimings: false
+[   0.667581] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Renderer_DisableRightEyeRender: false
+[   0.667582] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Stereoscopy_Render3d: 0
+[   0.667582] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Stereoscopy_Factor3d: 0
+[   0.667582] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Stereoscopy_Swap_Eyes: false
+[   0.667583] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Stereoscopy_Render_3d_to_which_display: 0
+[   0.667583] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Stereoscopy_MonoRenderOption: 0
+[   0.667584] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Layout_LayoutOption: 0
+[   0.667584] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Layout_PortraitLayoutOption: 0
+[   0.667585] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Layout_SecondaryDisplayLayout: 4
+[   0.667585] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Layout_SwapScreen: false
+[   0.667586] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Layout_UprightScreen: false
+[   0.667586] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Layout_ScreenGap: 0
+[   0.667587] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Layout_LargeScreenProportion: 4
+[   0.667589] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Layout_SmallScreenPosition: 2
+[   0.667590] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Utility_DumpTextures: false
+[   0.667590] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Utility_CustomTextures: false
+[   0.667595] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Utility_PreloadTextures: false
+[   0.667595] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Utility_AsyncCustomLoading: true
+[   0.667596] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Utility_UseDiskShaderCache: true
+[   0.667596] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Audio_Emulation: HLE
+[   0.667597] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Audio_OutputType: 0
+[   0.667597] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Audio_OutputDevice: Auto
+[   0.667598] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Audio_BypassAudioEffects: false
+[   0.667598] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Audio_InputType: 0
+[   0.667599] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Audio_InputDevice: Auto
+[   0.667600] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Audio_EnableAudioStretching: false
+[   0.667600] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Audio_EnableRealtime: false
+[   0.667601] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Camera_OuterRightName: blank
+[   0.667601] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Camera_OuterRightConfig: 
+[   0.667602] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Camera_OuterRightFlip: 0
+[   0.667602] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Camera_InnerName: blank
+[   0.667602] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Camera_InnerConfig: 
+[   0.667603] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Camera_InnerFlip: 0
+[   0.667603] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Camera_OuterLeftName: blank
+[   0.667604] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Camera_OuterLeftConfig: 
+[   0.667604] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Camera_OuterLeftFlip: 0
+[   0.667605] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: DataStorage_UseVirtualSd: true
+[   0.667605] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: DataStorage_UseCustomStorage: false
+[   0.667606] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: System_IsNew3ds: true
+[   0.667607] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: System_LLEApplets: true
+[   0.667607] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: System_RegionValue: -1
+[   0.667608] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: System_PluginLoader: false
+[   0.667608] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: System_PluginLoaderAllowed: true
+[   0.667609] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: System_ApplyRegionFreePatch: true
+[   0.667609] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Debugging_DelayStartForLLEModules: true
+[   0.667610] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Debugging_DeterministicAsyncOperations: false
+[   0.667610] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Debugging_UseGdbstub: false
+[   0.667611] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Debugging_GdbstubPort: 24689
+[   0.667611] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Debugging_InstantDebugLog: false
+[   0.667612] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Debugging_ToggleUniqueDataConsoleType: false
+[   0.667612] Config <Info> common\settings.cpp:Settings::LogSettings::<lambda_1>::operator ():85: Debugging_EnableExceptionHandler: false
+[   1.050080] Audio.Sink <Info> audio_core\cubeb_sink.cpp:AudioCore::CubebSink::Impl::StateCallback:143: Cubeb Audio Stream Started
+[   1.056542] Service.HTTP <Error> core\hle\service\http\http_c.cpp:Service::HTTP::HTTP_C::DecryptClCertA:2312: ClCertA file missing, using default
+[   1.056642] Render.OpenGL <Info> video_core\renderer_opengl\gl_driver.cpp:OpenGL::Driver::ReportDriverInfo:133: GL_VERSION: 4.3.0 NVIDIA 610.47
+[   1.056645] Render.OpenGL <Info> video_core\renderer_opengl\gl_driver.cpp:OpenGL::Driver::ReportDriverInfo:134: GL_VENDOR: NVIDIA Corporation
+[   1.056646] Render.OpenGL <Info> video_core\renderer_opengl\gl_driver.cpp:OpenGL::Driver::ReportDriverInfo:135: GL_RENDERER: NVIDIA GeForce RTX 3060/PCIe/SSE2
+[   1.100974] Service.FS <Warning> core\file_sys\archive_selfncch.cpp:FileSys::ArchiveFactory_SelfNCCH::Register:255: Could not read program id when registering with SelfNCCH, this might be a 3dsx file
+[   1.110380] Core <Error> core\core.cpp:Core::System::Load:525: Failed to find title id for ROM (Error 0)
+[   1.110398] Core.Cheats <Info> core\cheats\cheats.cpp:Cheats::CheatEngine::LoadCheatFile:92: Attempting to load cheats file: D:\project_source\ObjectKart\Build3DS\azahar-test\azahar-windows-msvc-2127.1/user/cheats/0000000000000000.txt
+[   1.110653] Core.Cheats <Info> core\cheats\gateway_cheat.cpp:Cheats::GatewayCheat::LoadFile:491: GatewayCheat::LoadFile failed, file doesn't exist: D:\project_source\ObjectKart\Build3DS\azahar-test\azahar-windows-msvc-2127.1/user/cheats/0000000000000000.txt
+[   1.116080] Service.CAM <Info> citra_qt\camera\qt_multimedia_camera.cpp:Camera::QtMultimediaCameraHandlerFactory::ResumeCameras:50: Resuming all cameras
+[   1.186498] Service.SRV <Warning> core\hle\service\sm\srv.cpp:Service::SM::SRV::RegisterClient:64: (STUBBED) called. Caller PID=11
+[   1.217385] Service.APT <Warning> core\hle\service\apt\apt.cpp:Service::APT::Module::APTInterface::NotifyToWait:366: (STUBBED) app_id=768
+[   1.218239] Service <Error> core\hle\service\service.cpp:Service::ServiceFrameworkBase::ReportUnimplementedFunction:170: unknown / unimplemented function 'ConfigureNew3DSCPU': port='ptm:sysm' cmd_buf={[0]=0x8180040 (0x0818, 1, 0), [1]=0x0}
+[   1.218487] Service.APT <Warning> core\hle\service\apt\apt.cpp:Service::APT::Module::APTInterface::AppletUtility:739: (STUBBED) called command=0X00000007, input_size=0X00000004, output_size=0X00000001
+[   1.218602] Service.APT <Warning> core\hle\service\apt\apt.cpp:Service::APT::Module::APTInterface::AppletUtility:739: (STUBBED) called command=0X00000004, input_size=0X00000001, output_size=0X00000001
+[   1.225176] Service <Error> core\hle\service\service.cpp:Service::ServiceFrameworkBase::ReportUnimplementedFunction:170: unknown / unimplemented function 'ConfigureNew3DSCPU': port='ptm:sysm' cmd_buf={[0]=0x8180040 (0x0818, 1, 0), [1]=0x3}
+[   1.225602] Service.FS <Error> core/file_sys/archive_backend.h:FileSys::ArchiveBackend::GetOpenDelayNs:221: Delay generator was not initalized. Using default

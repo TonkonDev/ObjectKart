@@ -1,0 +1,271 @@
+# Work log
+
+## 2026-12-02
+
+### Directional drift (Mario Kart style)
+
+* Drift now requires a steering direction to start and locks that side in
+  `KartBody::driftDirection`.
+* Steering hard the opposite way cancels the drift and awards no boost; releasing
+  the button after charging still fires the exit boost.
+* Drift can only restart on a fresh button press, preventing hold-to-drift
+  restarts after a cancellation.
+* Drift charge is capped at 1.5 s instead of growing forever.
+* Tests: added no-steer start rejection, counter-steer cancellation without boost,
+  fresh re-drift hop and charged-release boost. Suite is now 356 checks / 0 failures;
+  headless race and CTest 3/3 still pass.
+
+### Free Battle setup, gamepad, item reliability and ramming
+
+* Main menu is now Free Battle focused: `FREE BATTLE` opens a setup screen,
+  `QUICK RACE` starts with the current selection.
+* Setup screen chooses character, difficulty (Easy/Normal/Hard), track,
+  opponents and shows the selected kart's top speed. Difficulty fills
+  `RaceConfig::aiDifficulty` and scales AI speed, acceleration and aggression
+  only; the player kart is untouched.
+* `startRace()` uses the selected track instead of always the first one.
+* Gamepad: R1/R2 drift (shoulder + analog trigger), L1/L2 item, A/B accel/brake,
+  left stick steering, Start pause.
+* Item activation now buffers presses for 0.35 s and a held item button keeps
+  retrying, fixing missed activations. The buffer clears once the item is used.
+* Kart collisions now separate at the full combined radius and apply a 1.2x
+  closing impulse (1.25x with boost) plus a lateral shove, making deliberate
+  ramming move rivals.
+* Tests: added difficulty scaling checks (AI faster on Hard, player unchanged).
+  Suite is now 349 checks / 0 failures; headless race still finishes all 8 karts.
+
+### Item system (Milestone 1)
+
+* Added `ItemBoxState` / `ProjectileState` to `Race` and 10 spinning item boxes
+  placed around the track at alternating lateral offsets, respawning after 6 s.
+* Racers can hold one item; pickups rotate through the loaded `ItemDef` list.
+* Implemented all three data-driven behaviours:
+  * `projectile` – forward bolt at item `speed`, 2.5 s lifetime, first non-owner
+    hit is slowed by 65% and loses its boost;
+  * `boost` – applies item `duration` to the kart boost timer;
+  * `shield` – timed protection that absorbs a bolt hit.
+* AI uses items: boost on straights, shield when a projectile or nearby rival
+  threatens, bolt when a rival is lined up ahead.
+* HUD item panel replaced the placeholder with the held item name, colour-coded
+  marker, `E - USE` hint and shield state.
+* Added item box and projectile meshes rendered in `GameApp::renderRace`.
+* Tests: item boxes placed in bounds, pickup/use happens during a simulated race,
+  shield timers stay valid. Suite now 345 checks / 0 failures.
+* Verified `--headless-race`: 10 boxes, 31 items used across 8 racers, all finish;
+  `ctest` 3/3 passes. Rendered a screenshot to confirm the HUD/item meshes path.
+
+### AI, collisions, controls, wheels (previous request)
+
+* Wheel spin then steer ordering fixed (`Rx * Ry * T`) so front wheels no longer
+  orbit; wheel segments raised to 24/16 and pods narrowed for clearance.
+* Barrier resolution now subtracts the kart collision radius so wheels/body stop
+  at walls; kart-vs-kart contact uses a mass-distributed impulse and pushes both
+  karts.
+* Steering is no longer inverted in reverse; gamepad steering is deadzoned and
+  does not override keyboard input.
+* AI got per-racer drift/corner/lane traits, earlier braking, overtaking offsets,
+  smoothed steering and limited drift holds with cooldowns.
+* Drag was balanced so karts actually reach their configured top speed (linear
+  drag previously plateaued them around 17 m/s).
+
+### Documentation
+
+* Created README, ARCHITECTURE, TASKS, WORK_LOG and THIRD_PARTY. These were
+  previously missing even though the code was functional.
+
+
+## 2026-12-03 — Code analysis (unoptimized code / improvements)
+
+* Added `CODE_ANALYSIS.md`: a ranked review of hot-path, simulation, memory and
+  maintainability issues found across `Engine/`, `Game/` and `Platforms/PC/`.
+* Key findings: occlusion culling is O(objects × segments × 2) with an unused
+  radius and a loose ±1.35 NDC margin; ghost-sample lookup is linear per frame;
+  per-frame allocations in `renderRace` (`order` vector) and `ghostRecording_`;
+  GLRenderer re-uploads constant lighting uniforms and recomputes viewProj per
+  draw; character sort recomputes distances in its comparator; magic numbers
+  scattered in GameApp; Windows-only audio loading; ghost files written next to
+  the executable.
+* No code changed by this pass; analysis only. Suggested priority order recorded
+  in `CODE_ANALYSIS.md`.
+
+## Open issues
+
+* AI field still spreads ~6 s on a 3-lap Sunset Loop race; rubber-band and
+  item use were strengthened but not eliminated. One personality can still
+  weave slightly more than the others (path ~104-109%).
+* Music playback and most SFX are still silent placeholders; only the engine,
+  tyre, impact and UI cues are wired through the new audio director.
+* Wheel appearance during steering/spin has been checked in screenshots but not
+  by a human driver.
+* The new Free Battle setup screen and gamepad triggers have not been exercised
+  by a human on hardware.
+* No 3DS backend yet; platform/renderer interfaces are ready for it.
+* Placeholder art/audio only.
+
+## 2026-12-02 (continued) — Checkpoint grid fix
+
+* Back-row karts in the start grid spawned past the first checkpoint gate, so their
+  lap counter only advanced after completing an extra full lap. `Race::setup` now
+  sets each racer's `checkpointIndex` from its starting arc length instead of 0.
+* Measured result: race time 53.3–56.9 s, path 98–104% of track, all 8 karts
+  finish; drift 3.3–4.2 s each; no off-road outliers. Previously field time was
+  ~2× and one AI weaved ~134% path length.
+* Added regression checks for checkpoint initialisation in `testRace`.
+
+## 2026-12-02 (continued) — Camera jitter and regression tests
+
+* Reduced camera vertical bob (0.25 -> 0.10), faster focus/yaw smoothing, slower
+  eye/target lerp and lighter bank to remove the small frame-to-frame jitter the
+  player felt (not motor vibration).
+* Added regression tests: acceleration to 95% top speed within 5 s, brief braking
+  does not reverse, turn radius at speed, drift keeps >= 60% speed, dirt slower
+  than road, and checkpoint initialisation for all 8 grid karts.
+* Self-tests now 371 checks / 0 failures; CTest 3/3; headless race 53.4–56.9 s.
+
+## 2026-12-02 (continued) — Backwards item launch and content restructure
+
+* Holding the use-item button while firing a projectile-type item now launches it
+  backwards (velocity negated); tap fires forward as before. Applied to player
+  (held state) and AI defaults to forward.
+* Restructured pack content: each character, kart, track and item now lives in its
+  own folder (Characters/<id>/<id>.json etc.); manifest paths updated.
+* Added Sounds/ and Music/ folders with silent WAV placeholders (15 SFX + 3 music).
+* Updated Tools/generate_placeholder_content.py to match the new layout.
+* Tests unchanged: 371 checks / 0 failures; CTest 3/3; headless race and smoke OK.
+
+## 2026-12-02 (continued) — Item hold threshold and PC display settings
+
+* Item launch direction now depends on hold duration: holding use-item for 1.0 s or
+  more launches a projectile backwards; a shorter hold or tap launches it forward.
+  Launch is delayed until release or the 1.0 s threshold so direction is decided
+  before consumption.
+* Added PC-only resolution selector (1280x720 / 1600x900 / 1920x1080 / 2560x1440)
+  and fullscreen toggle to the Settings menu, applied to the SDL window and GL
+  renderer. Added setWindowSize/setFullscreen/isFullscreen to the Platform interface
+  (no-ops by default for 3DS) and resize() to Renderer.
+* Tests: 371 checks / 0 failures; CTest 3/3; headless race and smoke OK.
+
+## 2026-12-03 — Audio overhaul
+
+* Added `Engine/Audio/{AudioMix, AudioMath, AudioSink, KartAudio}`: a
+  backend-independent audio director with centralised bus categories
+  (master/music/engine/vehicle/tyre/gameplay/items/environment/UI), bus gains,
+  a soft-knee limiter (0.72) and perceived-loudness matching at load
+  (RMS target 0.16, peak ceiling 0.82).
+* Rewrote the SDL mixer: stereo 22050 Hz, loudness normalisation of every WAV
+  at load, 6 loop voices + 10 one-shots, per-sample smoothing, loop crossfades,
+  soft clip, no per-frame allocations.
+* Removed procedural turbo/skid/brake cues (`skid.wav`, `drift_start.wav`,
+  `drift_tier1..3.wav`, `car_brake.wav`, `Tools/generate_sfx.py` and their
+  Build copies); one continuous low-passed tyre loop (`Grinding (Loop)`) now
+  covers drift, brake scrub and spin-out.
+* Opponent engines: 4 pooled voices, closest-first selection, smooth distance
+  falloff, equal-power pan, behind attenuation, global voice budget; the player
+  engine is never ducked.
+* `Platform` audio API, `GameApp` wiring, four persisted volume settings and
+  11 settings rows (master/music/engine/vehicle/tyre/gameplay/items/environment/
+  UI). Cue cooldowns and ducking added.
+* Tests: `testAudio` (462 checks, 0 failures, stable over 5 runs); `ctest` 3/3.
+  Offline `SDL_AUDIODRIVER=disk` capture: 22050 Hz stereo, -27.6 dBFS RMS /
+  -19.4 dBFS peak at idle, 0 clipped samples.
+
+## 2026-12-03 — Follow-up pass (determinism, drift buffer, recovery, telemetry, perf, camera)
+
+* `Race::setup` grid seed is now derived from track id, participant count,
+  difficulty and player character instead of wall-clock time, so identical
+  setups reproduce identical races. `--determinism-check` runs the race twice
+  and confirms bit-identical finish times (PASS).
+* Kart drift entry gained a 0.12 s press buffer (MK8DX-style input buffering)
+  so presses that land during a hop or a frame early are not dropped.
+* Off-track recovery snaps any kart that ends up more than 3 m beyond the
+  barriers back to the centreline at its current arc, preventing permanent
+  off-track stalls for AI and player.
+* `--race-debug` now prints a per-item-type use breakdown (boost/bolt/shield).
+* Added `--perf-report` printing struct sizes (KartBody 144 B, Racer 432 B),
+  pool capacities (160 particles, 900 skid segments) and step timing
+  (~0.04 ms/step, 3500 steps for a 3-lap race).
+* Camera FOV gains a small boost while drifting.
+* Free Battle now allows 1 participant (time-trial style racing).
+* Tests: 462 checks / 0 failures; ctest 3/3; determinism check PASS.
+
+## 2026-12-03 — Smarter AI (Mario Kart style)
+
+* `Track::signedCurvatureAt` added (curvature was `fabs`, so AI always biased
+  the same side); apex side now follows the corner direction.
+* Racing line: apex offset toward the inside of signed corners, weighted by
+  proximity; smoothed lane changes to avoid slalom.
+* Corner speed plan: yaw-authority-based corner speed plus braking-distance
+  profile (`v^2 = vc^2 + 2 a s`) replaces the flat corner factor, so AI brakes
+  before corners and carries speed through them.
+* Drafting (slipstream speed bonus) and overtaking with aggression scaling;
+  lateral escape from projectiles.
+* Mistake model: skill- and difficulty-driven steering wobble, deterministic
+  per racer.
+* Drift plan: drift on long bends, hold through the apex, release on exit with
+  the charged mini-turbo, 1.3 s maximum hold, cooldown.
+* Item use: boosts fire on straights and to escape low speed, projectiles fire
+  on close or lined-up rivals, shields fire on incoming bolts or close rivals.
+* Rubber-banding: leader catch-up, far-ahead easing, behind-player boost.
+* Measured (5-run average, 3 laps, Sunset Loop): mean finish 51.1 s vs 56 s
+  baseline, spread ~6 s per race, path ~104%, drift ~3.8 s, offroad ~0.3 s,
+  all 8 karts finish. `testRace` and `testAudio` pass (462 checks, 0 failures).
+
+## 2026-12-03 — Replay, occlusion culling, sprite depth fix
+
+* Results screen now replays the player's final 5 s from four rotating camera
+  angles (chase, side, front, high side), animating the kart along the recorded
+  ghost samples.
+* renderRace frustum-culls karts/characters/item boxes/projectiles and
+  occlusion-tests candidates against track barrier segments.
+* Billboard batch now writes depth (alpha-tested cutouts), so later
+  sprites/particles no longer overcover sprites that are logically in front.
+* Code analysis: moved viewProj/inView ahead of the item-box loop, removed
+  unused temporaries. Smoke test: 180 frames, 24 objects; determinism check PASS;
+  tests 462/0.
+
+## 2026-12-03
+
+### Optimization pass (no behaviour change)
+
+* `Track` now precomputes its barrier wall segments once in `Track::build`
+  (stored as `BarrierSegment`); `GameApp::renderRace` iterates that list instead
+  of rebuilding `samples[i].position + right*bw` per candidate per frame.
+* Occlusion test uses the passed radius (sphere vs. segment distance via
+  `radius*radius` threshold), adds a close-object early-out, and tightens the
+  NDC frustum margin from 1.35 to 1.05 on X/Y.
+* Ghost sample lookups in `renderRace` and `updateReplayCamera` use
+  `std::lower_bound` (O(log n)) instead of a linear scan.
+* `characterDrawOrder_` / `charDistSq_` member vectors are reused instead of
+  allocating `std::vector<size_t> order` each frame; squared distances are
+  precomputed once per frame (and honour the replay player-position override).
+* `GLRenderer` caches `view * projection` in `setCamera` and uploads lighting
+  uniforms once per frame instead of per draw call.
+* `ghostRecording_` is reserved up front in `startRace` based on track length.
+* `saveSettings` uses a 2048-byte buffer and writes the exact formatted length.
+* Verified: 462/0 tests, smoke test 180 frames, determinism PASS.
+
+### AI racing intelligence pass (2026-12-04)
+
+* `Race::aiInput` now targets active item boxes while empty and boost pads on
+  straights, scores both with a stable left/right personality bias, probes the
+  intended line for ice/dirt/grass so it slows before low-grip sections, and
+  steps to the nearest dry lane when a dirt/ice patch covers only part of the
+  road.
+* Rival awareness now picks a passing side, waits/follows at a safe distance
+  when a pass is unsafe, and defends toward a challenger without swerving.
+* `aiWantsItem` takes a forward/rear target, fires projectiles backwards at a
+  closing rival, times boosts by straightness and risk, and pops shields by
+  threat range and patience. `aiRisk` / `aiPatience` are per-racer
+  personality parameters derived from skill/aggression.
+* Character assignment now draws rivals from a pool excluding the player, so
+  no rival can clone the player when the field fits the loaded characters.
+* The no-collision ghost replay is no longer rendered in a race with AI
+  opponents; it read as a duplicate racer with a broken hitbox and could use a
+  different kart from the current selection.
+* Collision resolution now clamps zero/negative content radii and runs a second
+  position-only separation pass, so chained contact cannot leave karts
+  overlapping.
+* Verified: build clean, 464/0 self-tests (including a kart-separation check),
+  headless race finishes all 8 karts (47.3-59.0 s), determinism PASS, smoke
+  test 180 frames. Visual playtest and shortcut-route AI are not done (track
+  format has no shortcut metadata).

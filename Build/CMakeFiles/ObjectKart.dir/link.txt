@@ -1,0 +1,3 @@
+"C:\Program Files\CMake\bin\cmake.exe" -E rm -f CMakeFiles\ObjectKart.dir/objects.a
+D:\Soft\CodeBlocks\MinGW\bin\ar.exe qc CMakeFiles\ObjectKart.dir/objects.a @CMakeFiles\ObjectKart.dir\objects1.rsp
+D:\Soft\CodeBlocks\MinGW\bin\g++.exe -O3 -DNDEBUG -static-libgcc -static-libstdc++ -Wl,--whole-archive CMakeFiles\ObjectKart.dir/objects.a -Wl,--no-whole-archive -o ObjectKart.exe -Wl,--out-implib,libObjectKart.dll.a -Wl,--major-image-version,0,--minor-image-version,0 @CMakeFiles\ObjectKart.dir\linkLibs.rsp

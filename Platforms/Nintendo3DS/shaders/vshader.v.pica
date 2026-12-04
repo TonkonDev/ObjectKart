@@ -1,0 +1,17 @@
+; ObjectKart 3DS pass-through vertex shader.
+; Geometry is projected and clipped on the CPU; the GPU only rasterizes it.
+; v0 = clip-space position, v1 = texture coordinate, v2 = vertex color.
+.out outpos position
+.out outtc0 texcoord0
+.out outclr color
+
+.alias inpos v0
+.alias intex v1
+.alias inclr v2
+
+.proc main
+    mov outpos, inpos
+    mov outtc0, intex
+    mov outclr, inclr
+    end
+.end

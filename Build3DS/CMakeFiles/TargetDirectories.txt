@@ -1,0 +1,6 @@
+D:/project_source/ObjectKart/Build3DS/CMakeFiles/ObjectKartEngine.dir
+D:/project_source/ObjectKart/Build3DS/CMakeFiles/edit_cache.dir
+D:/project_source/ObjectKart/Build3DS/CMakeFiles/rebuild_cache.dir
+D:/project_source/ObjectKart/Build3DS/Platforms/Nintendo3DS/CMakeFiles/ObjectKart3DS.dir
+D:/project_source/ObjectKart/Build3DS/Platforms/Nintendo3DS/CMakeFiles/edit_cache.dir
+D:/project_source/ObjectKart/Build3DS/Platforms/Nintendo3DS/CMakeFiles/rebuild_cache.dir

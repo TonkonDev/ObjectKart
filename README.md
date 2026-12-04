@@ -1,0 +1,184 @@
+# ObjectKart Engine
+
+A C++17 kart-racer foundation with fully external JSON content. It ships a
+playable Windows vertical slice ("Sunset Loop") built on SDL2 and OpenGL, plus a
+Nintendo 3DS backend that reuses the same gameplay, content and platform-neutral
+renderer interface through a Citro3D (PICA200) hardware renderer.
+
+No show-specific data is compiled into the engine. Characters, karts, tracks and
+items are loaded from `Content/` at runtime, and missing art falls back to
+generated placeholder sprites instead of crashing.
+
+## Status
+
+| Area | State |
+| --- | --- |
+| Windows build (SDL2 + OpenGL) | Working |
+| Fixed 60 Hz simulation | Working |
+| Content registry + validation | Working |
+| Karts, drift/hop/boost, barriers, kart-vs-kart push | Working |
+| AI opponents (racing line, drift, items, rubber-band) | Working, tuning ongoing |
+| Item boxes, bolt / boost / shield | Working |
+| HUD, minimap, menus, pause, results | Working |
+| Nintendo 3DS backend (Citro3D) | Builds to `.3dsx`; boots and renders races in Azahar, hardware untested |
+| Audio (engine/mixer/settings) | Partial: music and remaining cues not started |
+| Real art assets, save data | Not started |
+
+## Build
+
+Requirements: CMake 3.20+, a C++17 compiler, and the vendored SDL2 development
+files in `third_party/SDL2/x86_64-w64-mingw32` (already present).
+
+The reference Windows toolchain is MinGW-w64 GCC 8.1 from Code::Blocks:
+
+```sh
+cmake -S . -B Build -G "MinGW Makefiles" \
+  -DCMAKE_CXX_COMPILER=D:/Soft/CodeBlocks/MinGW/bin/g++.exe \
+  -DCMAKE_MAKE_PROGRAM=D:/Soft/CodeBlocks/MinGW/bin/mingw32-make.exe \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build Build -j 4
+```
+
+The build copies `SDL2.dll` and the current `Content/` tree next to the
+executable.
+
+### Nintendo 3DS
+
+Requirements: devkitPro with `devkitARM`, `libctru`, `citro3d`, and the 3DS SDL2
+port (`pacman -S 3ds-sdl2`). The project supplies its own CMake toolchain so it
+works from a normal Windows shell, not only MSYS2.
+
+```sh
+cmake -S . -B Build3DS -G "MinGW Makefiles" \
+  -DCMAKE_TOOLCHAIN_FILE=Platforms/Nintendo3DS/toolchain.cmake \
+  -DCMAKE_MAKE_PROGRAM=D:/Soft/CodeBlocks/MinGW/bin/mingw32-make.exe \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build Build3DS -j 4
+```
+
+Output: `Build3DS/Platforms/Nintendo3DS/ObjectKart3DS.3dsx`. `Content/` is
+embedded as ROMFS, so copying the single `.3dsx` to the SD card is enough.
+
+3DS controls: A accelerate/confirm, B brake/back, circle pad or D-pad steer,
+L/ZL drift, R/ZR item, Y look behind, Start pause, Select restart, X debug.
+
+## Run
+
+```sh
+Build/ObjectKart.exe
+```
+
+Useful non-interactive modes:
+
+```sh
+Build/ObjectKart.exe --validate-content
+Build/ObjectKart.exe --headless-race
+Build/ObjectKart.exe --smoke-test
+Build/ObjectKart.exe --screenshot frame.png 240
+```
+
+`--screenshot` renders the race for N frames, writes a PNG and prints camera /
+racer diagnostics.
+
+## Controls
+
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Accelerate | W / Up | A |
+| Brake / reverse | S / Down | B |
+| Steer | A / D or Left / Right | Left stick |
+| Drift (hop on press, hold to slide) | Space / Left Shift | R1 / R2 |
+| Use item | E | L1 / L2 |
+| Pause | Esc | Start |
+| Restart race | R | - |
+| Debug overlay | F1 | - |
+
+Steering stays camera-consistent even when rolling backwards, and analog stick
+input only applies outside its deadzone when the keyboard is not steering.
+Item presses are buffered for 0.35 s and holding the item button also activates
+an item as soon as one is available, so activation cannot be lost on a frame
+boundary.
+
+Drifting is directional: press drift while steering to lock the drift side, then
+hold it through the corner. Steering the opposite way cancels the drift without
+a boost; releasing a charged drift after 0.75 s fires the exit boost. Charge is
+capped at 1.5 s, so drifts cannot be farmed indefinitely.
+
+## Free Battle
+
+`FREE BATTLE` opens a setup screen where you choose:
+
+* character (and therefore kart);
+* difficulty — Easy (0.90x AI pace), Normal (1.0x) or Hard (1.08x, more
+  aggressive cornering);
+* track;
+* number of opponents and laps (laps come from Settings).
+
+Confirm with Enter/A to start. `QUICK RACE` on the main menu starts immediately
+with the current selection. Grand Prix and Story modes are future work; the
+current menu is Free Battle only.
+
+## Content layout
+
+```text
+Content/
+  Base/
+    brand.json        # title/subtitle shown by the app
+    input.json        # default key bindings
+    packs.json        # pack search path list
+  Packs/BNTR/
+    manifest.json     # pack metadata + file references
+    Characters/<id>/<id>.json  # sprites, emotions, mount point, AI traits
+    Karts/<id>/<id>.json       # physics, collision, wheel anchors, colours
+    Tracks/<id>/<id>.json      # centreline, width, laps, colours
+    Items/<id>/<id>.json       # behaviour: projectile | boost | shield
+    Sounds/*.wav              # sound effect placeholders
+    Music/*.wav               # music placeholders
+```
+
+The manifest lists which character, kart, track and item files belong to the
+pack. `Tools/generate_placeholder_content.py` regenerates the placeholder pack.
+`ObjectKartContentValidator` (also run by `ctest`) checks that the content loads
+without errors.
+
+## Item system
+
+Ten spinning item boxes are placed around the track; touching one while empty
+grants the next item in rotation and the box respawns after six seconds.
+
+* **Boost canister** – applies its `duration` as a speed boost.
+* **Shield shell** – protects for `duration` seconds and absorbs bolt hits.
+* **Forward bolt** – fires a projectile forward at item `speed`; the first kart
+  hit loses most of its speed unless shielded.
+
+The player uses the held item with E; the HUD shows the item name and shield
+state. AI racers fire bolts at rivals ahead, boost on straights and raise
+shields when threatened.
+
+## Tests
+
+```sh
+Build/ObjectKartTests.exe Content
+cd Build && ctest --output-on-failure
+```
+
+The suite covers math, JSON, content parsing/fallbacks, track queries, kart
+physics (including drift hop, air time, landing, direction lock and
+counter-steer cancellation), race completion, difficulty scaling, and item
+pickup/use. Current result: 464 checks, 0 failures; 3/3 CTest targets pass.
+
+## Known limitations
+
+* The 3DS build was tested in the Azahar emulator (menu, audio and a race render),
+  but not on physical hardware.
+* Azahar needs a `dspfirm.cdc` file in `sdmc:/3ds/` for audio; without it the game
+  still runs silently. Azahar accepts an empty dummy file for this.
+* The 3DS renderer uses Citro3D. Meshes are transformed and lit by a PICA200
+  vertex shader; billboards and UI still use the CPU projection path.
+* All art and audio are placeholders. Character atlases are generated if PNGs
+  are missing.
+* AI is much improved (signed apex, corner-speed plan, drafting, smarter item
+  use, mistake model, rubber-band) but still being tuned: the field spreads
+  about 6 s over a 3-lap race and one personality can still weave slightly.
+* No runtime settings file, controller remapping UI, or save data.
+* Wheel appearance during steering/spin has not been confirmed by a human driver.

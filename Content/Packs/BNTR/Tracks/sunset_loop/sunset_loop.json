@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "id": "bntr.track.sunset_loop",
+  "display_name": "SUNSET LOOP",
+  "width": 15.0,
+  "laps": 3,
+  "checkpoints": 16,
+  "wall_inset": 1.8,
+  "scenery_seed": 11,
+  "road_color": [0.30, 0.31, 0.35],
+  "curb_color_a": [0.94, 0.94, 0.96],
+  "curb_color_b": [0.84, 0.22, 0.20],
+  "wall_color": [0.96, 0.72, 0.22],
+  "grass_color": [0.28, 0.60, 0.30],
+  "centerline": [
+    [0.0, 70.0],
+    [50.0, 65.0],
+    [78.0, 38.0],
+    [70.0, 5.0],
+    [45.0, -10.0],
+    [30.0, -38.0],
+    [0.0, -55.0],
+    [-35.0, -52.0],
+    [-65.0, -30.0],
+    [-72.0, 5.0],
+    [-50.0, 40.0],
+    [-24.0, 62.0]
+  ],
+  "boost_pads": [
+    { "at": 0.055, "lateral": 0.0, "length": 10.0, "width": 7.0 },
+    { "at": 0.52, "lateral": 2.0, "length": 8.0, "width": 5.0 }
+  ],
+  "surface_zones": [
+    { "at_start": 0.29, "at_end": 0.35, "lateral_min": 2.8, "lateral_max": 7.5, "surface": "dirt" },
+    { "at_start": 0.71, "at_end": 0.74, "lateral_min": -7.4, "lateral_max": -5.2, "surface": "ice" }
+  ],
+  "dirt_color": [0.44, 0.32, 0.19],
+  "ice_color": [0.58, 0.79, 0.93],
+  "geometry": "",
+  "collision": "",
+  "lightmap": "",
+  "music": ""
+}

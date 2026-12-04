@@ -1,0 +1,7 @@
+D:/project_source/ObjectKart/out/build/x64-Debug/CMakeFiles/ObjectKartEngine.dir
+D:/project_source/ObjectKart/out/build/x64-Debug/CMakeFiles/ObjectKart.dir
+D:/project_source/ObjectKart/out/build/x64-Debug/CMakeFiles/ObjectKartTests.dir
+D:/project_source/ObjectKart/out/build/x64-Debug/CMakeFiles/ObjectKartContentValidator.dir
+D:/project_source/ObjectKart/out/build/x64-Debug/CMakeFiles/test.dir
+D:/project_source/ObjectKart/out/build/x64-Debug/CMakeFiles/edit_cache.dir
+D:/project_source/ObjectKart/out/build/x64-Debug/CMakeFiles/rebuild_cache.dir

@@ -1,0 +1,3 @@
+"C:\Program Files\CMake\bin\cmake.exe" -E rm -f CMakeFiles\ObjectKartContentValidator.dir/objects.a
+D:\Soft\CodeBlocks\MinGW\bin\ar.exe qc CMakeFiles\ObjectKartContentValidator.dir/objects.a @CMakeFiles\ObjectKartContentValidator.dir\objects1.rsp
+D:\Soft\CodeBlocks\MinGW\bin\g++.exe -O3 -DNDEBUG -static-libgcc -static-libstdc++ -Wl,--whole-archive CMakeFiles\ObjectKartContentValidator.dir/objects.a -Wl,--no-whole-archive -o ObjectKartContentValidator.exe -Wl,--out-implib,libObjectKartContentValidator.dll.a -Wl,--major-image-version,0,--minor-image-version,0 @CMakeFiles\ObjectKartContentValidator.dir\linkLibs.rsp

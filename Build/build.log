@@ -1,0 +1,8 @@
+[ 60%] Built target ObjectKartEngine
+[ 63%] Linking CXX executable ObjectKart.exe
+Staging SDL2 runtime and content next to the executable
+[ 84%] Built target ObjectKart
+[ 87%] Linking CXX executable ObjectKartTests.exe
+[ 93%] Built target ObjectKartTests
+[ 96%] Linking CXX executable ObjectKartContentValidator.exe
+[100%] Built target ObjectKartContentValidator

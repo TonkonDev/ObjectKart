@@ -1,0 +1,63 @@
+; ObjectKart 3DS mesh vertex shader.
+; v0 = position, v1 = normal, v2 = color, v3 = texture coordinate.
+.fvec mvp[4]
+.fvec model[4]
+.fvec lightDir
+.fvec tint
+.fvec uvScale
+.fvec lightParams
+
+.constf consts(0.0, 1.0, 0.58, 0.42)
+.alias zero consts.xxxx
+.alias one consts.yyyy
+.alias ambient consts.zzzz
+.alias diffuse consts.wwww
+
+.out outpos position
+.out outtc0 texcoord0
+.out outclr color
+
+.alias inpos v0
+.alias innrm v1
+.alias inclr v2
+.alias intex v3
+
+.proc main
+    ; Clip position = MVP * position
+    mov r0.xyz, inpos
+    mov r0.w, one
+    dp4 outpos.x, mvp[0], r0
+    dp4 outpos.y, mvp[1], r0
+    dp4 outpos.z, mvp[2], r0
+    dp4 outpos.w, mvp[3], r0
+
+    ; World normal = model * normal
+    dp3 r1.x, model[0], innrm
+    dp3 r1.y, model[1], innrm
+    dp3 r1.z, model[2], innrm
+
+    ; Normalize the normal
+    dp3 r2.x, r1, r1
+    rsq r2.x, r2.x
+    mul r1.xyz, r1, r2.xxx
+
+    ; Lambert term, clamped to zero
+    dp3 r3.x, lightDir, r1
+    max r3.x, zero, r3.x
+    mul r3.x, diffuse, r3.x
+    add r3.x, ambient, r3.x
+
+    ; lightParams = (strength, bias): lit = (1,0), unlit = (0,1)
+    mul r3.x, lightParams.x, r3.x
+    add r3.x, lightParams.y, r3.x
+
+    ; Vertex color * material tint * light
+    mul outclr, tint, inclr
+    mul outclr.xyz, outclr, r3.xxx
+
+    ; Texture coordinate (scaled for padded PICA textures)
+    mov outtc0, intex
+    mul outtc0.xy, uvScale, outtc0
+
+    end
+.end

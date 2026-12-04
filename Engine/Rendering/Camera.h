@@ -1,0 +1,30 @@
+#pragma once
+
+#include "Math/Math.h"
+
+namespace ok {
+
+// Perspective camera with cached basis vectors. Rendering backends only
+// receive the view/projection matrices; gameplay uses the basis for billboards
+// and follow-camera logic.
+struct Camera {
+    Vec3 eye{0, 5, -10};
+    Vec3 target{0, 0, 0};
+    Vec3 up{0, 1, 0};
+    Vec3 forward{0, 0, 1};
+    Vec3 right{1, 0, 0};
+    Vec3 upView{0, 1, 0};
+
+    f32 fovY = deg2rad(62.0f);
+    f32 nearZ = 0.25f;
+    f32 farZ = 400.0f;
+
+    Mat4 view;
+    Mat4 projection;
+
+    void lookAt(const Vec3& eyePos, const Vec3& targetPos);
+    void setPerspective(f32 fovYRadians, f32 aspect, f32 nearZ_, f32 farZ_);
+    void rebuild(f32 aspect);
+};
+
+} // namespace ok

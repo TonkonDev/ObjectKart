@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "id": "bntr.kart.grip",
+  "display_name": "GRIP KART",
+  "visual_scale": 1.0,
+  "model": "",
+  "body_color": [
+    0.25,
+    0.7,
+    0.35
+  ],
+  "accent_color": [
+    0.95,
+    0.8,
+    0.2
+  ],
+  "character_mount": [
+    0.0,
+    0.52,
+    0.05
+  ],
+  "collision": {
+    "half_extents": [
+      0.8,
+      0.5,
+      1.25
+    ],
+    "radius": 1.05
+  },
+  "wheels": [
+    [
+      -0.72,
+      0.3,
+      0.78
+    ],
+    [
+      0.72,
+      0.3,
+      0.78
+    ],
+    [
+      -0.78,
+      0.32,
+      -0.72
+    ],
+    [
+      0.78,
+      0.32,
+      -0.72
+    ]
+  ],
+  "physics": {
+    "max_speed": 25.5,
+    "acceleration": 19.0,
+    "braking": 34.0,
+    "reverse_speed": 7.5,
+    "drag": 0.8,
+    "grip": 10.0,
+    "drift_grip": 7.4,
+    "steer_rate": 1.9,
+    "drift_steer_rate": 2.35,
+    "offroad_speed_factor": 0.6,
+    "boost_factor": 1.38,
+    "high_speed_steer": 0.26,
+    "launch_assist": 1.5,
+    "mass": 1.2,
+    "drift_entry_speed": 8.0,
+    "drift_hop_strength": 3.1,
+    "drift_grip_multiplier": 0.36,
+    "drift_lateral_friction": 1.55,
+    "drift_steering_sensitivity": 1.05,
+    "drift_max_angle": 0.28,
+    "drift_angle_recovery": 2.9,
+    "drift_charge_rate": 1.0,
+    "drift_steering_charge_multiplier": 0.75,
+    "drift_momentum_keep": 0.94,
+    "drift_charge_max": 3.1,
+    "mini_turbo_threshold": 0.9,
+    "super_mini_turbo_threshold": 1.9,
+    "ultra_mini_turbo_threshold": 3.1,
+    "mini_turbo_duration": 0.75,
+    "super_mini_turbo_duration": 1.15,
+    "ultra_mini_turbo_duration": 1.65,
+    "mini_turbo_strength": 2.7,
+    "super_mini_turbo_strength": 3.8,
+    "ultra_mini_turbo_strength": 5.0,
+    "drift_recovery_duration": 0.32,
+    "drift_entry_steer": 0.12
+  }
+}

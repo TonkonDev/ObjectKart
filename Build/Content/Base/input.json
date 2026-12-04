@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "preset": "mariokart",
+  "keys": {
+    "accel": ["W", "UP"],
+    "brake": ["S", "DOWN"],
+    "left": ["A", "LEFT"],
+    "right": ["D", "RIGHT"],
+    "drift": ["SPACE"],
+    "item": ["E", "LSHIFT"],
+    "look_behind": ["X"],
+    "pause": ["ESCAPE"],
+    "restart": ["R"],
+    "debug": ["F1"],
+    "confirm": ["ENTER", "SPACE"],
+    "back": ["BACKSPACE", "ESCAPE"],
+    "menu_up": ["W", "UP"],
+    "menu_down": ["S", "DOWN"],
+    "menu_left": ["A", "LEFT"],
+    "menu_right": ["D", "RIGHT"]
+  }
+}

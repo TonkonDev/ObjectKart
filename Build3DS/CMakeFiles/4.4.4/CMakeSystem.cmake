@@ -1,0 +1,15 @@
+set(CMAKE_HOST_SYSTEM "Windows-10.0.22631")
+set(CMAKE_HOST_SYSTEM_NAME "Windows")
+set(CMAKE_HOST_SYSTEM_VERSION "10.0.22631")
+set(CMAKE_HOST_SYSTEM_PROCESSOR "AMD64")
+
+include("D:/project_source/ObjectKart/Platforms/Nintendo3DS/toolchain.cmake")
+
+set(CMAKE_SYSTEM "Nintendo3DS")
+set(CMAKE_SYSTEM_NAME "Nintendo3DS")
+set(CMAKE_SYSTEM_VERSION "")
+set(CMAKE_SYSTEM_PROCESSOR "armv6k")
+
+set(CMAKE_CROSSCOMPILING "TRUE")
+
+set(CMAKE_SYSTEM_LOADED 1)

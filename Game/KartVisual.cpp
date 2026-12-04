@@ -1,0 +1,105 @@
+#include "KartVisual.h"
+
+#include "Rendering/MeshBuilder.h"
+
+namespace ok {
+
+namespace {
+
+Color shade(const Color& c, f32 factor)
+{
+    return Color(clampf(c.r * factor, 0.0f, 1.0f), clampf(c.g * factor, 0.0f, 1.0f),
+                 clampf(c.b * factor, 0.0f, 1.0f), c.a);
+}
+
+} // namespace
+
+bool KartVisual::init(Renderer& renderer, const KartDef& def, const Color& racerColor,
+                      std::string& error)
+{
+    def_ = &def;
+    racerColor_ = racerColor;
+
+    const Color body = racerColor;
+    const Color accent = def.accentColor;
+    const Color dark(0.12f, 0.12f, 0.15f);
+    const Color metal(0.62f, 0.64f, 0.68f);
+
+    MeshBuilder builder;
+    builder.addTaperedBox(Vec3(0, 0.34f, 0.0f), 0.50f, 0.16f, 1.02f, 0.80f, 0.86f, body);
+    // Side pods stay inboard of the wheels so rotating wheels never intersect them.
+    builder.addBox(Vec3(-0.54f, 0.32f, 0.05f), Vec3(0.09f, 0.10f, 0.48f), accent);
+    builder.addBox(Vec3(0.54f, 0.32f, 0.05f), Vec3(0.09f, 0.10f, 0.48f), accent);
+    builder.addTaperedBox(Vec3(0, 0.30f, 1.12f), 0.40f, 0.12f, 0.42f, 0.72f, 0.6f, body);
+    builder.addBox(Vec3(0, 0.22f, 1.52f), Vec3(0.52f, 0.065f, 0.12f), accent);
+    builder.addBox(Vec3(0, 0.45f, -0.82f), Vec3(0.34f, 0.18f, 0.32f), dark);
+    builder.addBox(Vec3(0, 0.58f, -0.82f), Vec3(0.27f, 0.055f, 0.26f), accent);
+    builder.addBox(Vec3(0, 0.52f, -0.28f), Vec3(0.30f, 0.06f, 0.28f), shade(dark, 1.5f));
+    builder.addBox(Vec3(0, 0.68f, -0.52f), Vec3(0.30f, 0.18f, 0.07f), dark);
+    builder.addBox(Vec3(0, 0.60f, 0.44f), Vec3(0.035f, 0.17f, 0.035f), metal);
+    builder.addBox(Vec3(-0.46f, 0.16f, -0.30f), Vec3(0.06f, 0.06f, 0.75f), metal);
+    builder.addBox(Vec3(0.46f, 0.16f, -0.30f), Vec3(0.06f, 0.06f, 0.75f), metal);
+    builder.addBox(Vec3(0, 0.74f, -1.10f), Vec3(0.45f, 0.045f, 0.13f), accent);
+
+    chassis_ = renderer.createMesh(builder.data().vertices, builder.data().indices);
+    if (chassis_ == kInvalidMesh) {
+        error = "failed to upload kart chassis mesh";
+        return false;
+    }
+
+    MeshBuilder wheelBuilder;
+    wheelBuilder.addCylinderX(Vec3(0, 0, 0), 0.30f, 0.15f, 24, Color(0.10f, 0.10f, 0.12f));
+    wheelBuilder.addCylinderX(Vec3(0, 0, 0), 0.13f, 0.17f, 16, metal);
+    wheel_ = renderer.createMesh(wheelBuilder.data().vertices, wheelBuilder.data().indices);
+    if (wheel_ == kInvalidMesh) {
+        error = "failed to upload wheel mesh";
+        return false;
+    }
+    return true;
+}
+
+void KartVisual::shutdown(Renderer& renderer)
+{
+    if (chassis_ != kInvalidMesh) {
+        renderer.destroyMesh(chassis_);
+        chassis_ = kInvalidMesh;
+    }
+    if (wheel_ != kInvalidMesh) {
+        renderer.destroyMesh(wheel_);
+        wheel_ = kInvalidMesh;
+    }
+}
+
+void KartVisual::render(Renderer& renderer, const KartBody& body) const
+{
+    if (!def_ || chassis_ == kInvalidMesh) return;
+
+    // Row-vector convention: the leftmost matrix is applied first, so build
+    // scale -> lean -> yaw -> translation (translation last).
+    const f32 squash = clampf(body.landingSquash, 0.0f, 1.0f);
+    const Vec3 squashScale(def_->visualScale * (1.0f + 0.06f * squash),
+                           def_->visualScale * (1.0f - 0.10f * squash),
+                           def_->visualScale * (1.0f + 0.06f * squash));
+    const Mat4 base = Mat4::scale(squashScale) * Mat4::rotationX(body.bodyPitch) *
+                      Mat4::rotationZ(body.bodyLean) * Mat4::rotationY(body.yaw) *
+                      Mat4::translation(body.position);
+
+    Material material;
+    material.tint = Color(1, 1, 1, 1);
+    renderer.drawMesh(chassis_, base, material);
+
+    for (int i = 0; i < 4; ++i) {
+        const bool front = i < 2;
+        // Spin around the wheel's own axle first, then steer the whole wheel,
+        // then translate to its anchor. Wrong order makes the wheel orbit.
+        Mat4 wheelLocal = Mat4::rotationX(body.wheelSpin);
+        if (front) wheelLocal = wheelLocal * Mat4::rotationY(body.steerVisual * 0.55f);
+        Vec3 anchor = def_->wheelOffsets[i];
+        // Extra visual clearance from the side pods (physics dimensions unchanged).
+        anchor.x += anchor.x >= 0.0f ? 0.10f : -0.10f;
+        wheelLocal = wheelLocal * Mat4::translation(anchor);
+        renderer.drawMesh(wheel_, wheelLocal * base, material);
+    }
+}
+
+} // namespace ok

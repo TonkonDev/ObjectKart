@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "id": "bntr",
+  "name": "B.N.T.R.",
+  "version": "0.1.0",
+  "game_version": "0.1.0",
+  "dependencies": [],
+  "characters": [
+    "Characters/racer_01/racer_01.json",
+    "Characters/racer_02/racer_02.json",
+    "Characters/racer_03/racer_03.json",
+    "Characters/racer_04/racer_04.json",
+    "Characters/racer_05/racer_05.json",
+    "Characters/racer_06/racer_06.json",
+    "Characters/racer_07/racer_07.json",
+    "Characters/racer_08/racer_08.json"
+  ],
+  "karts": [
+    "Karts/standard/standard.json",
+    "Karts/swift/swift.json",
+    "Karts/grip/grip.json"
+  ],
+  "tracks": [
+    "Tracks/sunset_loop/sunset_loop.json"
+  ],
+  "items": [
+    "Items/boost/boost.json",
+    "Items/bolt/bolt.json",
+    "Items/shield/shield.json"
+  ],
+  "sounds": "Sounds",
+  "music": "Music"
+}
+

@@ -1,0 +1,27 @@
+# ninja log v7
+6	30	8180021683774419	D:/project_source/ObjectKart/out/build/x64-Debug/CMakeFiles/cmake.verify_globs	fcbf85552dac1f44
+144	480	8180021685152736	CMakeFiles/ObjectKartEngine.dir/Engine/Rendering/Camera.cpp.obj	3b5c2b73d2e044ba
+52	1047	8180021684229832	CMakeFiles/ObjectKartEngine.dir/Engine/Core/Log.cpp.obj	f70f5cbeb8dd6188
+481	1058	8180021688525656	CMakeFiles/ObjectKartEngine.dir/Engine/Rendering/MeshBuilder.cpp.obj	d066567f644e294b
+79	1068	8180021684500642	CMakeFiles/ObjectKartEngine.dir/Engine/Gameplay/Effects.cpp.obj	280106fd4830fe19
+135	1081	8180021685062728	CMakeFiles/ObjectKartEngine.dir/Engine/Platform/Platform.cpp.obj	e8e73dc97a715ff2
+39	1092	8180021684104266	CMakeFiles/ObjectKartEngine.dir/Engine/Core/FileIO.cpp.obj	fd749fb68eab09e
+86	1103	8180021684567767	CMakeFiles/ObjectKartEngine.dir/Engine/Gameplay/KartPhysics.cpp.obj	1093e2516e631a9d
+116	1123	8180021684873548	CMakeFiles/ObjectKartEngine.dir/Engine/Gameplay/SkidMarks.cpp.obj	70db0c59c3fc1c5d
+95	1135	8180021684657888	CMakeFiles/ObjectKartEngine.dir/Engine/Gameplay/PlaceholderArt.cpp.obj	3c861aa1baa7433
+71	1146	8180021684425544	CMakeFiles/ObjectKartEngine.dir/Engine/Gameplay/CharacterVisual.cpp.obj	b97d5230aa0cfb62
+125	1169	8180021684953553	CMakeFiles/ObjectKartEngine.dir/Engine/Gameplay/Track.cpp.obj	a1af188cbe99dec1
+62	1234	8180021684329818	CMakeFiles/ObjectKartEngine.dir/Engine/Gameplay/CharacterSprite.cpp.obj	a86c885adc436a0c
+105	1535	8180021684762903	CMakeFiles/ObjectKartEngine.dir/Engine/Gameplay/Race.cpp.obj	59468e340b4d612b
+1058	1614	8180021694289863	CMakeFiles/ObjectKartEngine.dir/Engine/UI/UiRenderer.cpp.obj	d6a71d9f0b255bca
+1082	1622	8180021694530824	CMakeFiles/ObjectKart.dir/Game/KartVisual.cpp.obj	197d175dce5004c
+1048	1661	8180021694194569	CMakeFiles/ObjectKartEngine.dir/Engine/Resources/ImageLoader.cpp.obj	770223ef3a78721d
+1093	1666	8180021694643186	CMakeFiles/ObjectKart.dir/Game/TrackMesh.cpp.obj	df2acab358b8212a
+44	1673	8180021684149301	CMakeFiles/ObjectKartEngine.dir/Engine/Core/Json.cpp.obj	234bb8bc08d17dcf
+1146	1837	8180021695173963	CMakeFiles/ObjectKart.dir/Tests/TestSuites.cpp.obj	4bc5af3ceacb84b2
+1104	1868	8180021694743392	CMakeFiles/ObjectKart.dir/Platforms/PC/GLRenderer.cpp.obj	538c0284a00898a
+1123	2005	8180021694938664	CMakeFiles/ObjectKart.dir/Platforms/PC/SDLPlatform.cpp.obj	d334ef8efb434678
+1135	2164	8180021695063718	CMakeFiles/ObjectKart.dir/Platforms/PC/main_pc.cpp.obj	90573d7e9c157ba1
+34	2229	8180021684054251	CMakeFiles/ObjectKartEngine.dir/Engine/Content/ContentRegistry.cpp.obj	2216df4756a4bb2b
+6	25	8180021771680491	D:/project_source/ObjectKart/out/build/x64-Debug/CMakeFiles/cmake.verify_globs	fcbf85552dac1f44
+40	106	8180021772024971	ObjectKartEngine.lib	9bc1525fa5841fb5

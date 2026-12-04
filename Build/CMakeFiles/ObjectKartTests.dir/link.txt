@@ -1,0 +1,3 @@
+"C:\Program Files\CMake\bin\cmake.exe" -E rm -f CMakeFiles\ObjectKartTests.dir/objects.a
+D:\Soft\CodeBlocks\MinGW\bin\ar.exe qc CMakeFiles\ObjectKartTests.dir/objects.a @CMakeFiles\ObjectKartTests.dir\objects1.rsp
+D:\Soft\CodeBlocks\MinGW\bin\g++.exe -O3 -DNDEBUG -static-libgcc -static-libstdc++ -Wl,--whole-archive CMakeFiles\ObjectKartTests.dir/objects.a -Wl,--no-whole-archive -o ObjectKartTests.exe -Wl,--out-implib,libObjectKartTests.dll.a -Wl,--major-image-version,0,--minor-image-version,0 @CMakeFiles\ObjectKartTests.dir\linkLibs.rsp
