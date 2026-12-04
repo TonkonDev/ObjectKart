@@ -71,54 +71,31 @@ void loadWavsInDir(Platform& platform, const std::string& dir, int& loaded)
         const std::string full = fileio::join(dir, entry.name);
         if (entry.isDirectory) {
             loadWavsInDir(platform, full, loaded);
-        } else {
-            // Resolve audio extension with priority: .ogg (canonical, mods) >
-            // .pcm (cooked fallback) > .wav (legacy source). A higher-priority
-            // sibling makes this entry redundant.
-            std::string ext;
-            if (entry.name.size() > 4) {
-                ext = entry.name.substr(entry.name.size() - 4);
-                for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        } else if (entry.name.size() > 4 &&
+                   entry.name.compare(entry.name.size() - 4, 4, ".wav") == 0) {
+            // Prefer a cooked .pcm sibling when present (build-time conversion)
+            // so we skip the slower WAV parse path.
+            const std::string stem = entry.name.substr(0, entry.name.size() - 4);
+            const std::string pcmPath = fileio::join(dir, stem + ".pcm");
+            bool hasPcm = false;
+            for (const fileio::DirEntry& sibling : entries) {
+                if (sibling.name == stem + ".pcm") { hasPcm = true; break; }
             }
-            if (ext == ".ogg" || ext == ".pcm" || ext == ".wav") {
-                const std::string stem = entry.name.substr(0, entry.name.size() - 4);
-                // Higher-priority sibling check.
-                bool skip = false;
-                const char* higher[] = {nullptr, nullptr};
-                if (ext == ".wav") { higher[0] = ".ogg"; higher[1] = ".pcm"; }
-                else if (ext == ".pcm") { higher[0] = ".ogg"; }
-                for (const char* h : higher) {
-                    if (!h) continue;
-                    for (const fileio::DirEntry& sibling : entries) {
-                        if (sibling.name == stem + h) { skip = true; break; }
-                    }
-                    if (skip) break;
-                }
-                if (skip) continue;
-                // Placeholder / empty guards.
-                if (ext == ".wav" && entry.size < 200) continue;
-                if (ext == ".pcm" && entry.size < 16) continue;
-                if (ext == ".ogg" && entry.size < 64) continue;
-                platform.loadSound(stem, full);
-                ++loaded;
-            }
+            if (hasPcm) continue;
+            // The generated placeholder effects are a bare 44-byte WAV header.
+            // They hold no samples, so skip them instead of warning at load.
+            if (entry.size < 200) continue;
+            platform.loadSound(stem, full);
+            ++loaded;
+        } else if (entry.name.size() > 4 &&
+                   entry.name.compare(entry.name.size() - 4, 4, ".pcm") == 0) {
+            // Skip empty placeholder pcm files (header only).
+            if (entry.size < 16) continue;
+            const std::string stem = entry.name.substr(0, entry.name.size() - 4);
+            platform.loadSound(stem, full);
+            ++loaded;
         }
     }
-}
-
-// Resolve the best available audio file for a logical name: prefer .ogg (canonical
-// mod format), then cooked .pcm, then the original .wav. Lets a pack override a
-// recording by shipping <id>.ogg without changing gameplay code.
-std::string resolveAudioPath(const std::string& dir, const std::string& file)
-{
-    std::string stem = file;
-    const size_t dot = stem.find_last_of('.');
-    if (dot != std::string::npos) stem = stem.substr(0, dot);
-    for (const char* ext : {".ogg", ".pcm", ".wav"}) {
-        const std::string candidate = fileio::join(dir, stem + ext);
-        if (fileio::exists(candidate)) return candidate;
-    }
-    return fileio::join(dir, file);
 }
 
 struct SoundAlias {
@@ -1399,7 +1376,7 @@ void GameApp::loadAudio()
     // them, which left drift, brake and item cues with no sample behind the id.
     int loaded = 0;
     loadWavsInDir(*platform_, platform_->contentRoot(), loaded);
-    log::info("audio: " + std::to_string(loaded) + " audio file(s) loaded");
+    log::info("audio: " + std::to_string(loaded) + " wav file(s) loaded");
 
     // The kart recording set keeps the sound designer's file names. Register
     // the semantic ids the game asks for on top of them, so gameplay never
@@ -1411,7 +1388,7 @@ void GameApp::loadAudio()
         fileio::join(platform_->contentRoot(), "Base/Sound/SFX/BasicKart");
     int aliased = 0;
     for (const SoundAlias& alias : kKartSoundAliases) {
-        const std::string path = resolveAudioPath(dir, alias.file);
+        const std::string path = fileio::join(dir, alias.file);
         if (!fileio::exists(path)) continue;
         platform_->loadSound(alias.id, path);
         ++aliased;
@@ -1428,7 +1405,7 @@ void GameApp::queueAudioFor3DS()
     const std::string dir =
         fileio::join(platform_->contentRoot(), "Base/Sound/SFX/BasicKart");
     for (const SoundAlias& alias : kKartSoundAliases) {
-        const std::string path = resolveAudioPath(dir, alias.file);
+        const std::string path = fileio::join(dir, alias.file);
         if (fileio::exists(path)) pendingAudio_.emplace_back(alias.id, path);
     }
     log::info("audio: queued " + std::to_string(pendingAudio_.size()) +
