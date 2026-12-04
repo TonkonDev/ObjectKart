@@ -15,8 +15,7 @@ out/
 *.vsidx
 *.wsuo
 
-# Local tooling / AI workspace junk
-.workbuddy-ai/
+# Local tooling junk
 -o
 test16.*
 ghost_*.json
