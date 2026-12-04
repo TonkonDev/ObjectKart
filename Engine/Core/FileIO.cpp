@@ -1,6 +1,13 @@
 #include "Core/FileIO.h"
 
 #include <cstdio>
+#include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dirent.h>
+#include <sys/stat.h>
+#endif
 
 namespace ok {
 namespace fileio {
@@ -66,6 +73,55 @@ std::string extensionOf(const std::string& path)
     if (dot == std::string::npos) return std::string();
     if (slash != std::string::npos && dot < slash) return std::string();
     return path.substr(dot + 1);
+}
+
+std::vector<DirEntry> listDirectory(const std::string& path)
+{
+    std::vector<DirEntry> out;
+#ifdef _WIN32
+    WIN32_FIND_DATAA fd;
+    HANDLE handle = FindFirstFileA((path + "\\*").c_str(), &fd);
+    if (handle == INVALID_HANDLE_VALUE) return out;
+    do {
+        const std::string name = fd.cFileName;
+        if (name == "." || name == "..") continue;
+        DirEntry e;
+        e.name = name;
+        e.isDirectory = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        if (!e.isDirectory) {
+            e.size = (static_cast<std::uint64_t>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
+        }
+        out.push_back(e);
+    } while (FindNextFileA(handle, &fd));
+    FindClose(handle);
+#else
+    DIR* handle = opendir(path.c_str());
+    if (!handle) return out;
+    while (dirent* entry = readdir(handle)) {
+        const std::string name = entry->d_name;
+        if (name == "." || name == "..") continue;
+        const std::string full = fileio::join(path, name);
+        bool directory = entry->d_type == DT_DIR;
+        std::uint64_t size = 0;
+        if (entry->d_type == DT_UNKNOWN) {
+            struct stat info;
+            if (stat(full.c_str(), &info) == 0) {
+                directory = S_ISDIR(info.st_mode);
+                if (!directory) size = static_cast<std::uint64_t>(info.st_size);
+            }
+        } else if (!directory) {
+            struct stat info;
+            if (stat(full.c_str(), &info) == 0) size = static_cast<std::uint64_t>(info.st_size);
+        }
+        DirEntry e;
+        e.name = name;
+        e.isDirectory = directory;
+        e.size = size;
+        out.push_back(e);
+    }
+    closedir(handle);
+#endif
+    return out;
 }
 
 } // namespace fileio

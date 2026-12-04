@@ -185,25 +185,15 @@ bool ContentRegistry::loadPacks(const std::string& baseDir)
 
 bool ContentRegistry::loadModPacks(const std::string& modsDir)
 {
-#ifdef _WIN32
-    WIN32_FIND_DATAA findData;
-    std::string pattern = modsDir + "\\*";
-    HANDLE handle = FindFirstFileA(pattern.c_str(), &findData);
-    if (handle == INVALID_HANDLE_VALUE) return true;
     std::set<std::string> packIds;
     for (const auto& p : packs_) packIds.insert(p.id);
-    do {
-        if (!(findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
-        const std::string name = findData.cFileName;
-        if (name == "." || name == "..") continue;
-        const std::string packRoot = fileio::join(modsDir, name);
+    for (const fileio::DirEntry& entry : fileio::listDirectory(modsDir)) {
+        if (!entry.isDirectory) continue;
+        if (entry.name == "." || entry.name == "..") continue;
+        const std::string packRoot = fileio::join(modsDir, entry.name);
         if (!fileio::exists(fileio::join(packRoot, "manifest.json"))) continue;
         loadPack(packRoot, packIds);
-    } while (FindNextFileA(handle, &findData));
-    FindClose(handle);
-#else
-    (void)modsDir;
-#endif
+    }
     return true;
 }
 

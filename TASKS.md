@@ -43,7 +43,7 @@ verification or tuning, `[ ]` not started.
 - [x] Free Battle character/difficulty/track selection
 - [ ] Item icons and models from content (`icon`/`model` fields are parsed but
       the HUD uses a text/asterisk placeholder)
-- [ ] More tracks, karts and items in the BNTR pack
+- [ ] More tracks, karts and items in the BFATR pack
 - [ ] Real character atlases and kart models
 - [x] Audio engine/mixer/director: bus gains, loudness normalisation, smoothing,
       opponent engine pool, cue cooldowns, ducking, persisted volume settings

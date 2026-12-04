@@ -134,7 +134,7 @@ Content/
     brand.json        # title/subtitle shown by the app
     input.json        # default key bindings
     packs.json        # pack search path list
-  Packs/BNTR/
+  Packs/BFATR/
     manifest.json     # pack metadata + file references
     Characters/<id>/<id>.json  # sprites, emotions, mount point, AI traits
     Karts/<id>/<id>.json       # physics, collision, wheel anchors, colours

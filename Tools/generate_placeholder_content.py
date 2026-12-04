@@ -1,4 +1,4 @@
-"""Generates placeholder content for the BNTR pack.
+"""Generates placeholder content for the BFATR pack.
 
 These definitions exist so the engine has something to load before real art
 arrives. They are ordinary content files: replace them with pack data without
@@ -8,7 +8,7 @@ touching engine code.
 import json
 import os
 
-ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Content", "Packs", "BNTR")
+ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Content", "Packs", "BFATR")
 
 CHARACTERS = [
     ("01", "circle", [0.92, 0.36, 0.30], 64, 1.12, "standard", 0.97, 1.00),
@@ -60,10 +60,10 @@ def character_entry(number, silhouette, color, frame, height, kart, skill, aggre
     directions = 16
     return {
         "schema": 1,
-        "id": "bntr.character.racer_" + number,
+        "id": "bfatr.character.racer_" + number,
         "display_name": "RACER " + number,
         "description": "PLACEHOLDER RACER - REPLACE WITH PACK CONTENT",
-        "kart": "bntr.kart." + kart,
+        "kart": "bfatr.kart." + kart,
         "default_emotion": "normal",
         "emotions": EMOTIONS,
         "color": color,
@@ -104,7 +104,7 @@ def main():
         relative = "Karts/" + name + "/" + name + ".json"
         kart = {
             "schema": 1,
-            "id": "bntr.kart." + name,
+            "id": "bfatr.kart." + name,
             "display_name": data["display_name"],
             "visual_scale": 1.0,
             "model": "",
@@ -134,7 +134,7 @@ def main():
         relative = "Items/" + name + "/" + name + ".json"
         write_json(os.path.join(ROOT, relative), {
             "schema": 1,
-            "id": "bntr.item." + name,
+            "id": "bfatr.item." + name,
             "display_name": display,
             "icon": "",
             "model": "",
@@ -147,8 +147,8 @@ def main():
 
     manifest = {
         "schema": 1,
-        "id": "bntr",
-        "name": "B.N.T.R.",
+        "id": "bfatr",
+        "name": "B.F.A.T.R.",
         "version": "0.1.0",
         "game_version": "0.1.0",
         "dependencies": [],

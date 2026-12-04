@@ -19,6 +19,11 @@
 namespace ok {
 
 namespace {
+constexpr f32 kItemPressBufferSeconds = 0.35f;
+constexpr f32 kItemHoldBackwardsSeconds = 1.0f;
+} // namespace
+
+namespace {
 
 const Color kWhite(0.96f, 0.97f, 1.0f);
 const Color kDim(0.62f, 0.66f, 0.76f);
@@ -55,63 +60,27 @@ std::string ghostPathForTrack(const std::string& trackId)
     return name;
 }
 
-#ifdef _WIN32
 // Recursively registers every .wav under `dir` with its file stem as the sound
-// id, so nested pack layouts (Packs/<id>/Sounds) are picked up.
+// id, so nested pack layouts (Packs/<id>/Sounds) are picked up. Directory
+// walking goes through ok::fileio::listDirectory so the same code path runs on
+// every platform (Windows/MSVC, MinGW, Linux, macOS, 3DS/ROMFS).
 void loadWavsInDir(Platform& platform, const std::string& dir, int& loaded)
 {
-    WIN32_FIND_DATAA fd;
-    HANDLE handle = FindFirstFileA((dir + "\\*").c_str(), &fd);
-    if (handle == INVALID_HANDLE_VALUE) return;
-    do {
-        const std::string name = fd.cFileName;
-        if (name == "." || name == "..") continue;
-        const std::string full = fileio::join(dir, name);
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+    const std::vector<fileio::DirEntry> entries = fileio::listDirectory(dir);
+    for (const fileio::DirEntry& entry : entries) {
+        const std::string full = fileio::join(dir, entry.name);
+        if (entry.isDirectory) {
             loadWavsInDir(platform, full, loaded);
-        } else if (name.size() > 4 && name.compare(name.size() - 4, 4, ".wav") == 0) {
+        } else if (entry.name.size() > 4 &&
+                   entry.name.compare(entry.name.size() - 4, 4, ".wav") == 0) {
             // The generated placeholder effects are a bare 44-byte WAV header.
             // They hold no samples, so skip them instead of warning at load.
-            const unsigned long long bytes =
-                (static_cast<unsigned long long>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
-            if (bytes < 200) continue;
-            platform.loadSound(name.substr(0, name.size() - 4), full);
-            ++loaded;
-        }
-    } while (FindNextFileA(handle, &fd));
-    FindClose(handle);
-}
-#elif defined(OK_3DS)
-#include <dirent.h>
-#include <sys/stat.h>
-
-// ROMFS exposes a read-only POSIX tree on 3DS, so the same recursive walk the
-// desktop build uses with Win32 APIs maps cleanly onto opendir/readdir.
-void loadWavsInDir(Platform& platform, const std::string& dir, int& loaded)
-{
-    DIR* handle = opendir(dir.c_str());
-    if (!handle) return;
-    while (dirent* entry = readdir(handle)) {
-        const std::string name = entry->d_name;
-        if (name == "." || name == "..") continue;
-        const std::string full = fileio::join(dir, name);
-        bool directory = entry->d_type == DT_DIR;
-        if (entry->d_type == DT_UNKNOWN) {
-            struct stat info;
-            if (stat(full.c_str(), &info) == 0) directory = S_ISDIR(info.st_mode);
-        }
-        if (directory) {
-            loadWavsInDir(platform, full, loaded);
-        } else if (name.size() > 4 && name.compare(name.size() - 4, 4, ".wav") == 0) {
-            struct stat info;
-            if (stat(full.c_str(), &info) != 0 || info.st_size < 200) continue;
-            platform.loadSound(name.substr(0, name.size() - 4), full);
+            if (entry.size < 200) continue;
+            platform.loadSound(entry.name.substr(0, entry.name.size() - 4), full);
             ++loaded;
         }
     }
-    closedir(handle);
 }
-#endif
 
 struct SoundAlias {
     const char* id;
@@ -438,7 +407,7 @@ void GameApp::updateSettings()
         const int resCount = 4;
         if (input.leftPressed) resolutionIndex_ = (resolutionIndex_ + resCount - 1) % resCount;
         if (input.rightPressed) resolutionIndex_ = (resolutionIndex_ + 1) % resCount;
-        if (input.confirmPressed || input.leftPressed || input.rightPressed) {
+        if (input.confirmPressed) {
             platform_->setWindowSize(kRes[resolutionIndex_][0], kRes[resolutionIndex_][1]);
             renderer_->resize(kRes[resolutionIndex_][0], kRes[resolutionIndex_][1]);
             changed = true;
@@ -450,7 +419,7 @@ void GameApp::updateSettings()
 #ifdef OK_3DS
         break;
 #else
-        if (input.leftPressed || input.rightPressed || input.confirmPressed) {
+        if (input.confirmPressed) {
             platform_->setFullscreen(!platform_->isFullscreen());
             changed = true;
         }
@@ -724,20 +693,20 @@ void GameApp::updateRace(f32 dt)
     bool triggerUse = false;
     bool triggerBackwards = false;
     if (heldBefore && !itemHoldFired_) {
-        if (input.useItemHeld && itemHoldTime_ >= 1.0f) {
+        if (input.useItemHeld && itemHoldTime_ >= kItemHoldBackwardsSeconds) {
             triggerUse = true;
             triggerBackwards = true;
             itemHoldFired_ = true;
         } else if (releasedThisFrame) {
             triggerUse = true;
-            triggerBackwards = (itemHoldTime_ >= 1.0f);
+            triggerBackwards = (itemHoldTime_ >= kItemHoldBackwardsSeconds);
             itemHoldFired_ = true;
         }
     }
 
     // Buffer item presses briefly so a press is never lost between pickup,
     // fixed simulation steps or a one-frame input edge.
-    if (input.useItem) itemPressBuffer_ = 0.35f;
+    if (input.useItem) itemPressBuffer_ = kItemPressBufferSeconds;
     itemPressBuffer_ = maxf(0.0f, itemPressBuffer_ - dt);
 
     KartInput kartInput;
@@ -1386,7 +1355,6 @@ void GameApp::saveSettings()
 void GameApp::loadAudio()
 {
     if (!platform_) return;
-#if defined(_WIN32) || defined(OK_3DS)
     // Walk the whole content tree: pack effects live several folders deep
     // (Packs/<id>/Sounds), and a fixed-depth scan silently missed every one of
     // them, which left drift, brake and item cues with no sample behind the id.
@@ -1411,7 +1379,6 @@ void GameApp::loadAudio()
     }
     log::info("audio: " + std::to_string(aliased) + " kart sound(s) aliased");
     audioLoaded_ = true;
-#endif
 }
 
 void GameApp::queueAudioFor3DS()

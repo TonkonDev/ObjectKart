@@ -18,7 +18,7 @@ accepts input, and loads audio. Physical 3DS hardware is still untested.
 - Boots on Azahar without the previous CPU fault.
 - Boot status screens and audio startup complete.
 - Main menu renders correctly on the real 3DS framebuffer:
-  - `B.N.T.R.`
+  - `B.F.A.T.R.`
   - `OBJECT KART RACING`
   - `FREE BATTLE`
   - `QUICK RACE < 8 >`
@@ -28,7 +28,7 @@ accepts input, and loads audio. Physical 3DS hardware is still untested.
 - **The full 3D race world now renders**: blue sky, road, grass, barriers,
   karts, item boxes and HUD. The previous "HUD-only" / striped-display symptom
   is resolved (see section 2).
-- Race simulation runs (`bntr.track.sunset_loop`, 8 racers, 3 laps).
+- Race simulation runs (`bfatr.track.sunset_loop`, 8 racers, 3 laps).
 - 47 draw calls / 6702 triangles are submitted for the race.
 - 3DS input works end-to-end **and has been confirmed working by the user**:
   - A accelerates on track and confirms in menus.

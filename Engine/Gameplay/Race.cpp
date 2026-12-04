@@ -17,6 +17,7 @@ constexpr f32 kGridLaneOffset = 2.7f;
 // Spawn slots must stay at least this far apart, even if the start straight
 // bends enough that two rows would otherwise fold onto each other.
 constexpr f32 kGridMinSeparation = 3.2f;
+constexpr f32 kOffTrackSnapBeyondBarrierMeters = 3.0f;
 } // namespace
 
 bool Race::setup(const ContentRegistry& content, const TrackDef& trackDef, const RaceConfig& config,
@@ -354,7 +355,7 @@ void Race::updateRacer(Racer& racer, const KartInput& input, f32 dt)
     // corner, spin-out, or a bad respawn), snap it back to the centreline at
     // its current arc instead of letting it wander in the scenery. Keeps the
     // AI and the player from getting permanently stuck off the track.
-    if (std::fabs(after.lateral) > track_.barrierHalfWidth() + 3.0f &&
+    if (std::fabs(after.lateral) > track_.barrierHalfWidth() + kOffTrackSnapBeyondBarrierMeters &&
         state_ == RaceState::Racing && !racer.finished) {
         const f32 arc = racer.arc;
         const Vec3 pos = track_.pointAt(arc);

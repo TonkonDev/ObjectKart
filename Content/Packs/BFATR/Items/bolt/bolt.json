@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "bfatr.item.bolt",
+  "display_name": "FORWARD BOLT",
+  "icon": "",
+  "model": "",
+  "behaviour": "projectile",
+  "duration": 2.0,
+  "speed": 34.0,
+  "count": 1
+}

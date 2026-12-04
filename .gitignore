@@ -1,0 +1,26 @@
+# Build artifacts
+Build/
+Build3DS/
+out/
+.vs/
+
+# Build outputs (just in case)
+*.obj
+*.o
+*.exe
+*.3dsx
+*.a
+*.lib
+*.pdb
+*.vsidx
+*.wsuo
+
+# Local tooling / AI workspace junk
+.workbuddy-ai/
+-o
+test16.*
+ghost_*.json
+
+# Editor / OS
+.DS_Store
+Thumbs.db
