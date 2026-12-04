@@ -17,6 +17,7 @@ python sdk.py
 - Undo/Redo (Ctrl+Z / Ctrl+Y) and Reset to template.
 - Load an atlas PNG and preview it with a frame-grid overlay; hover shows frame index, click to assign.
 - Create atlases from images, placeholder atlases, or slice an atlas into frames.
+- Angle Slots editor: assign one image per view angle (16 slots), build atlas; emotions reuse default frames unless customized.
 - Emotion frame editor with sequential fill.
 - Validate frame indices against atlas dimensions.
 - Live 3D preview of the character billboard on a kart (drag to orbit, wheel to zoom, turntable, screenshot, mount marker).
