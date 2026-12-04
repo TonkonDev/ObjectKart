@@ -160,6 +160,7 @@ bool UiRenderer::init(Renderer& renderer, std::string& error)
         }
     }
 
+#ifdef OK_3DS
     // PICA's texture origin is bottom-left: store the atlas bottom-up so the
     // V-flip used by the 3DS renderer presents upright glyphs.
     for (int y = 0; y < atlasHeight / 2; ++y) {
@@ -168,6 +169,7 @@ bool UiRenderer::init(Renderer& renderer, std::string& error)
                      static_cast<size_t>((atlasHeight - 1 - y) * atlasWidth) * 4u;
         for (int x = 0; x < atlasWidth * 4; ++x) std::swap(top[x], bottom[x]);
     }
+#endif
 
     // Nearest keeps the 5x7 glyphs crisp instead of smearing them.
     font_ = renderer.createTexture(pixels.data(), atlasWidth, atlasHeight,
@@ -242,7 +244,11 @@ void UiRenderer::text(f32 x, f32 y, f32 scale, const Color& color, const std::st
         if (c >= 'a' && c <= 'z') c = static_cast<unsigned char>(std::toupper(c));
         const int glyph = static_cast<int>(c) - 32;
         const int cellCol = glyph % kColumns;
+#ifdef OK_3DS
         const int cellRow = (glyph / kColumns + 1) % kRows;
+#else
+        const int cellRow = glyph / kColumns;
+#endif
         if (c != ' ') {
             Rect uv{static_cast<f32>(cellCol * kCellWidth) / atlasW,
                     static_cast<f32>(cellRow * kCellHeight) / atlasH,
