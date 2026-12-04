@@ -707,10 +707,33 @@ class CharEditor(tk.Tk):
             messagebox.showerror("Pillow", "Pillow required")
             return
         from PIL import Image, ImageTk
+        # 16 view directions, clockwise starting from front (camera in front of character)
+        dir_labels = [
+            "0: Front", "1: Front-Right", "2: Front-Right", "3: Right-Front",
+            "4: Right", "5: Right-Back", "6: Right-Back", "7: Back-Right",
+            "8: Back", "9: Back-Left", "10: Back-Left", "11: Left-Back",
+            "12: Left", "13: Left-Front", "14: Front-Left", "15: Front-Left",
+        ]
         win = tk.Toplevel(self)
         win.title("Angle Slots (16 views)")
-        win.geometry("520x560")
-        ttk.Label(win, text="Click a slot to choose an image for that view angle.").pack(pady=4)
+        win.geometry("560x620")
+        ttk.Label(win, text="Each slot = one camera angle around the character.").pack(pady=2)
+        ttk.Label(win, text="Slot 0 = camera in FRONT. Going clockwise: 4=Right, 8=Back, 12=Left.", foreground="#888").pack()
+        # compass diagram
+        comp = tk.Canvas(win, width=120, height=120, bg="#222", highlightthickness=0)
+        comp.pack(pady=4)
+        cx, cy, rad = 60, 60, 46
+        comp.create_oval(cx-rad, cy-rad, cx+rad, cy+rad, outline="#555")
+        for i in range(16):
+            ang = (i / 16.0) * 2 * math.pi - math.pi/2
+            x = cx + rad * math.cos(ang)
+            y = cy + rad * math.sin(ang)
+            comp.create_line(cx, cy, x, y, fill="#444")
+            comp.create_text(x, y, text=str(i), fill="#fff", font=("Consolas", 8, "bold"))
+        comp.create_text(cx, cy-6, text="F", fill="#0f0", font=("Consolas", 10, "bold"))
+        comp.create_text(cx+rad+8, cy, text="R", fill="#0f0", font=("Consolas", 10, "bold"))
+        comp.create_text(cx, cy+rad+8, text="B", fill="#0f0", font=("Consolas", 10, "bold"))
+        comp.create_text(cx-rad-8, cy, text="L", fill="#0f0", font=("Consolas", 10, "bold"))
         grid = ttk.Frame(win)
         grid.pack(padx=8, pady=4)
         slot_buttons = []
@@ -732,7 +755,7 @@ class CharEditor(tk.Tk):
                 btn.config(image=ti, text="")
                 btn.image = ti
             else:
-                btn.config(image="", text=str(i))
+                btn.config(image="", text=dir_labels[i], font=("Consolas", 8))
                 btn.image = None
         def pick(i):
             path = filedialog.askopenfilename(title=f"Choose image for slot {i}",
@@ -747,8 +770,13 @@ class CharEditor(tk.Tk):
             refresh_slot(i)
         for i in range(16):
             r, c = divmod(i, 4)
-            b = tk.Button(grid, text=str(i), width=8, height=4, command=lambda i=i: pick(i))
-            b.grid(row=r, column=c, padx=3, pady=3)
+            cell = ttk.Frame(grid)
+            cell.grid(row=r, column=c, padx=3, pady=3)
+            b = tk.Button(cell, text=dir_labels[i], width=10, height=3, command=lambda i=i: pick(i),
+                          font=("Consolas", 8))
+            b.pack()
+            lbl = ttk.Label(cell, text=dir_labels[i], font=("Consolas", 7))
+            lbl.pack()
             slot_buttons.append(b)
             refresh_slot(i)
         def build():
