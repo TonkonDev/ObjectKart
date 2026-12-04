@@ -171,6 +171,91 @@ class Preview3D(tk.Canvas):
                          fill="#fff", font=("Consolas", 12, "bold"))
 
 
+class Preview2D(tk.Canvas):
+    """2D cylindrical billboard: shows the sprite frame for the current view angle."""
+    def __init__(self, master, char_data, **kw):
+        super().__init__(master, **kw)
+        self.char_data = char_data
+        self.atlas_img = None
+        self.yaw = 0.0  # view angle (radians)
+        self._drag = None
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<B1-Motion>", self._on_drag)
+        self.bind("<Configure>", lambda e: self.redraw())
+
+    def set_char(self, char_data):
+        self.char_data = char_data
+        self.redraw()
+
+    def set_atlas(self, img):
+        self.atlas_img = img
+        self.redraw()
+
+    def _on_press(self, e):
+        self._drag = (e.x, self.yaw)
+
+    def _on_drag(self, e):
+        if self._drag is None:
+            return
+        x0, yaw0 = self._drag
+        self.yaw = yaw0 + (e.x - x0) * 0.02
+        self.redraw()
+
+    def _frame_index(self):
+        cd = self.char_data or {}
+        sp = cd.get("sprites", {})
+        body = sp.get("body", [])
+        if not body:
+            return None
+        n = len(body)
+        # map yaw to 0..n-1
+        ang = (self.yaw / (2 * math.pi)) % 1.0
+        idx = int(round(ang * n)) % n
+        return body[idx], idx
+
+    def redraw(self):
+        self.delete("all")
+        w = self.winfo_width() or 400
+        h = self.winfo_height() or 300
+        cd = self.char_data or {}
+        self.create_rectangle(0, 0, w, h, fill="#1a1a2e", outline="")
+        self.create_text(w//2, 18, text=f"Billboard view: drag to rotate camera", fill="#aaa", font=("Consolas", 9))
+        res = self._frame_index()
+        if res is None:
+            self.create_text(w//2, h//2, text="No body frames", fill="#888", font=("Consolas", 12))
+            return
+        frame_idx, view_idx = res
+        # draw frame from atlas
+        sp = cd.get("sprites", {})
+        fw = sp.get("frame_width", 64); fh = sp.get("frame_height", 64)
+        cols = sp.get("columns", 8)
+        aw = sp.get("atlas_width", 0); ah = sp.get("atlas_height", 0)
+        if self.atlas_img is None:
+            # placeholder colored rect with index
+            size = min(w, h) // 2
+            x0 = (w - size)//2; y0 = (h - size)//2
+            self.create_rectangle(x0, y0, x0+size, y0+size, fill="#e05c4c", outline="#fff")
+            self.create_text(w//2, h//2, text=str(frame_idx), fill="#fff", font=("Consolas", 24, "bold"))
+        else:
+            img = self.atlas_img
+            c = frame_idx % cols
+            r = frame_idx // cols
+            x0 = c * fw; y0 = r * fh
+            # crop via PIL then convert to PhotoImage
+            try:
+                from PIL import Image, ImageTk
+                frame = img.crop((x0, y0, x0+fw, y0+fh))
+                scale = min((w*0.6)/fw, (h*0.6)/fh)
+                nw, nh = max(1, int(fw*scale)), max(1, int(fh*scale))
+                disp = frame.resize((nw, nh))
+                self._tkimg = ImageTk.PhotoImage(disp)
+                self.create_image(w//2, h//2, image=self._tkimg)
+            except Exception:
+                self.create_text(w//2, h//2, text=f"frame {frame_idx}", fill="#fff")
+        self.create_text(w//2, h-24, text=f"view {view_idx+1}/{len(cd.get('sprites',{}).get('body',[]) or [1])}  frame #{frame_idx}",
+                         fill="#fff", font=("Consolas", 10, "bold"))
+
+
 class CharEditor(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -193,6 +278,7 @@ class CharEditor(tk.Tk):
         self.bind_all('<Control-r>', lambda e: self.reset_char())
         self._load_fields_from_data()
         self.preview.redraw()
+        self.preview2d.redraw()
         # status bar
         self.status_var = tk.StringVar(value="Ready")
         ttk.Label(self, textvariable=self.status_var, relief=tk.SUNKEN, anchor="w").pack(side=tk.BOTTOM, fill=tk.X)
@@ -242,13 +328,22 @@ class CharEditor(tk.Tk):
         # right: preview + atlas
         right = ttk.Frame(paned)
         paned.add(right, weight=1)
-        ttk.Label(right, text="3D Preview (drag to orbit, wheel to zoom)").pack()
-        self.preview = Preview3D(right, self.char_data, bg="#1a1a2e", width=520, height=340)
+        pnb = ttk.Notebook(right)
+        pnb.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        tab3d = ttk.Frame(pnb)
+        pnb.add(tab3d, text="3D Preview")
+        ttk.Label(tab3d, text="Drag to orbit, wheel to zoom").pack()
+        self.preview = Preview3D(tab3d, self.char_data, bg="#1a1a2e", width=520, height=300)
         self.preview.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
-        pctrl = ttk.Frame(right)
+        pctrl = ttk.Frame(tab3d)
         pctrl.pack(fill=tk.X, padx=4, pady=2)
         ttk.Button(pctrl, text="Turntable", command=self.preview.toggle_turntable).pack(side=tk.LEFT, padx=2)
         ttk.Button(pctrl, text="Screenshot", command=self.screenshot_preview).pack(side=tk.LEFT, padx=2)
+        tab2d = ttk.Frame(pnb)
+        pnb.add(tab2d, text="2D Billboard")
+        ttk.Label(tab2d, text="Drag to rotate camera; sprite follows view angle").pack()
+        self.preview2d = Preview2D(tab2d, self.char_data, bg="#1a1a2e", width=520, height=300)
+        self.preview2d.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         ttk.Label(right, text="Atlas Preview").pack()
         self.atlas_canvas = tk.Canvas(right, bg="#222", height=220)
         self.atlas_canvas.pack(fill=tk.X, padx=4, pady=4)
@@ -289,70 +384,99 @@ class CharEditor(tk.Tk):
         return f
 
     def _build_form(self, parent):
-        r = 0
-        def row(label, widget_factory):
-            nonlocal r
-            ttk.Label(parent, text=label).grid(row=r, column=0, sticky="w", padx=4, pady=2)
+        nb = ttk.Notebook(parent)
+        nb.pack(fill=tk.BOTH, expand=True)
+
+        def make_tab(name):
+            outer = ttk.Frame(nb)
+            nb.add(outer, text=name)
+            canvas = tk.Canvas(outer)
+            sb = ttk.Scrollbar(outer, orient=tk.VERTICAL, command=canvas.yview)
+            canvas.configure(yscrollcommand=sb.set)
+            sb.pack(side=tk.RIGHT, fill=tk.Y)
+            canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+            inner = ttk.Frame(canvas)
+            canvas.create_window((0, 0), window=inner, anchor="nw")
+            inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+            inner.columnconfigure(1, weight=1)
+            return inner
+
+        def section(parent, title, r):
+            lbl = ttk.Label(parent, text=title, font=("Consolas", 10, "bold"))
+            lbl.grid(row=r[0], column=0, columnspan=2, sticky="w", pady=(10, 2))
+            r[0] += 1
+
+        def row(parent, r, label, widget_factory):
+            ttk.Label(parent, text=label).grid(row=r[0], column=0, sticky="w", padx=4, pady=2)
             w = widget_factory(parent)
-            w.grid(row=r, column=1, sticky="ew", padx=4, pady=2)
-            r += 1
+            w.grid(row=r[0], column=1, sticky="ew", padx=4, pady=2)
+            r[0] += 1
             return w
 
-        parent.columnconfigure(1, weight=1)
-
-        ttk.Label(parent, text="=== Identity ===", font=("Consolas", 10, "bold")).grid(row=r, column=0, columnspan=2, sticky="w", pady=(8, 2)); r += 1
+        # ---- Basic tab ----
+        basic = make_tab("Basic")
+        r = [0]
+        section(basic, "Basic info", r)
         self.v_id = tk.StringVar()
-        row("id", lambda p: ttk.Entry(p, textvariable=self.v_id))
+        row(basic, r, "id", lambda p: ttk.Entry(p, textvariable=self.v_id))
         self.v_name = tk.StringVar()
-        row("display_name", lambda p: ttk.Entry(p, textvariable=self.v_name))
+        row(basic, r, "display_name", lambda p: ttk.Entry(p, textvariable=self.v_name))
         self.v_desc = tk.StringVar()
-        row("description", lambda p: ttk.Entry(p, textvariable=self.v_desc))
+        row(basic, r, "description", lambda p: ttk.Entry(p, textvariable=self.v_desc))
         self.v_kart = tk.StringVar()
-        row("kart", lambda p: ttk.Entry(p, textvariable=self.v_kart))
-
-        ttk.Label(parent, text="=== Gameplay ===", font=("Consolas", 10, "bold")).grid(row=r, column=0, columnspan=2, sticky="w", pady=(8, 2)); r += 1
+        row(basic, r, "kart", lambda p: ttk.Entry(p, textvariable=self.v_kart))
+        section(basic, "Appearance", r)
         self.v_height = tk.DoubleVar()
-        row("height", lambda p: self._slider_entry(p, self.v_height, 0.5, 2.0, 0.01))
+        row(basic, r, "height", lambda p: self._slider_entry(p, self.v_height, 0.5, 2.0, 0.01))
         self.v_color = tk.StringVar()
-        row("color (r,g,b)", lambda p: self._color_entry(p, self.v_color))
-        self.v_hyst = tk.DoubleVar()
-        row("view_hysteresis", lambda p: self._slider_entry(p, self.v_hyst, 0.0, 1.0, 0.01))
-        self.v_skill = tk.DoubleVar()
-        row("ai_skill", lambda p: self._slider_entry(p, self.v_skill, 0.0, 1.0, 0.01))
-        self.v_agg = tk.DoubleVar()
-        row("ai_aggression", lambda p: self._slider_entry(p, self.v_agg, 0.0, 2.0, 0.01))
-        self.v_sil = tk.StringVar()
-        row("silhouette", lambda p: ttk.Entry(p, textvariable=self.v_sil))
-        self.v_mount = tk.StringVar()
-        row("mount (x,y,z)", lambda p: ttk.Entry(p, textvariable=self.v_mount))
-        self.v_wheel = tk.StringVar()
-        row("steering_wheel (oy,scale,rs)", lambda p: ttk.Entry(p, textvariable=self.v_wheel))
+        row(basic, r, "color (r,g,b)", lambda p: self._color_entry(p, self.v_color))
 
-        ttk.Label(parent, text="=== Sprites ===", font=("Consolas", 10, "bold")).grid(row=r, column=0, columnspan=2, sticky="w", pady=(8, 2)); r += 1
+        # ---- Sprites tab ----
+        sprites = make_tab("Sprites")
+        r = [0]
+        section(sprites, "Atlas size", r)
         self.v_aw = tk.IntVar()
-        row("atlas_width", lambda p: ttk.Entry(p, textvariable=self.v_aw))
+        row(sprites, r, "atlas_width", lambda p: ttk.Entry(p, textvariable=self.v_aw))
         self.v_ah = tk.IntVar()
-        row("atlas_height", lambda p: ttk.Entry(p, textvariable=self.v_ah))
+        row(sprites, r, "atlas_height", lambda p: ttk.Entry(p, textvariable=self.v_ah))
+        section(sprites, "Frame size", r)
         self.v_fw = tk.IntVar()
-        row("frame_width", lambda p: ttk.Entry(p, textvariable=self.v_fw))
+        row(sprites, r, "frame_width", lambda p: ttk.Entry(p, textvariable=self.v_fw))
         self.v_fh = tk.IntVar()
-        row("frame_height", lambda p: ttk.Entry(p, textvariable=self.v_fh))
+        row(sprites, r, "frame_height", lambda p: ttk.Entry(p, textvariable=self.v_fh))
         self.v_cols = tk.IntVar()
-        row("columns", lambda p: ttk.Entry(p, textvariable=self.v_cols))
+        row(sprites, r, "columns", lambda p: ttk.Entry(p, textvariable=self.v_cols))
+        section(sprites, "Frames", r)
         self.v_body = tk.StringVar()
-        row("body frames", lambda p: ttk.Entry(p, textvariable=self.v_body))
+        row(sprites, r, "body frames", lambda p: ttk.Entry(p, textvariable=self.v_body))
         self.v_wheel_frame = tk.IntVar()
-        row("wheel frame", lambda p: ttk.Entry(p, textvariable=self.v_wheel_frame))
+        row(sprites, r, "wheel frame", lambda p: ttk.Entry(p, textvariable=self.v_wheel_frame))
         self.v_pivot = tk.StringVar()
-        row("pivot (x,y)", lambda p: ttk.Entry(p, textvariable=self.v_pivot))
+        row(sprites, r, "pivot (x,y)", lambda p: ttk.Entry(p, textvariable=self.v_pivot))
         self.v_atlas_file = tk.StringVar()
-        row("atlas_file", lambda p: ttk.Entry(p, textvariable=self.v_atlas_file))
+        row(sprites, r, "atlas_file", lambda p: ttk.Entry(p, textvariable=self.v_atlas_file))
 
-        ttk.Label(parent, text="=== Emotions ===", font=("Consolas", 10, "bold")).grid(row=r, column=0, columnspan=2, sticky="w", pady=(8, 2)); r += 1
+        # ---- Advanced tab ----
+        adv = make_tab("Advanced")
+        r = [0]
+        section(adv, "Gameplay (advanced)", r)
+        self.v_hyst = tk.DoubleVar()
+        row(adv, r, "view_hysteresis", lambda p: self._slider_entry(p, self.v_hyst, 0.0, 1.0, 0.01))
+        self.v_skill = tk.DoubleVar()
+        row(adv, r, "ai_skill", lambda p: self._slider_entry(p, self.v_skill, 0.0, 1.0, 0.01))
+        self.v_agg = tk.DoubleVar()
+        row(adv, r, "ai_aggression", lambda p: self._slider_entry(p, self.v_agg, 0.0, 2.0, 0.01))
+        self.v_sil = tk.StringVar()
+        row(adv, r, "silhouette", lambda p: ttk.Entry(p, textvariable=self.v_sil))
+        self.v_mount = tk.StringVar()
+        row(adv, r, "mount (x,y,z)", lambda p: ttk.Entry(p, textvariable=self.v_mount))
+        self.v_wheel = tk.StringVar()
+        row(adv, r, "steering_wheel (oy,scale,rs)", lambda p: ttk.Entry(p, textvariable=self.v_wheel))
+        section(adv, "Emotions", r)
         self.v_emotions = tk.StringVar()
-        row("emotions (comma)", lambda p: ttk.Entry(p, textvariable=self.v_emotions))
+        row(adv, r, "emotions (comma)", lambda p: ttk.Entry(p, textvariable=self.v_emotions))
         self.v_defemo = tk.StringVar()
-        row("default_emotion", lambda p: ttk.Entry(p, textvariable=self.v_defemo))
+        row(adv, r, "default_emotion", lambda p: ttk.Entry(p, textvariable=self.v_defemo))
 
         # trace updates to preview
         for v in (self.v_color, self.v_height, self.v_name, self.v_mount):
@@ -443,6 +567,7 @@ class CharEditor(tk.Tk):
         self.char_data = deep_copy(self._redo_stack.pop())
         self._load_fields_from_data()
         self.preview.set_char(self.char_data)
+        self.preview2d.set_char(self.char_data)
         self._refresh_atlas()
         self.status_var.set("Redo")
 
@@ -455,6 +580,7 @@ class CharEditor(tk.Tk):
         self.char_data = deep_copy(self._undo_stack[-1])
         self._load_fields_from_data()
         self.preview.set_char(self.char_data)
+        self.preview2d.set_char(self.char_data)
         self._refresh_atlas()
 
     def screenshot_preview(self):
@@ -484,6 +610,7 @@ class CharEditor(tk.Tk):
         self.atlas_tk = None
         self._load_fields_from_data()
         self.preview.set_char(self.char_data)
+        self.preview2d.set_char(self.char_data)
         self._refresh_atlas()
         self.status_var.set("New character created")
 
@@ -497,6 +624,7 @@ class CharEditor(tk.Tk):
         self.atlas_tk = None
         self._load_fields_from_data()
         self.preview.set_char(self.char_data)
+        self.preview2d.set_char(self.char_data)
         self.atlas_canvas.delete("all")
         self.status_var.set("Reset to template defaults")
 
@@ -623,6 +751,7 @@ class CharEditor(tk.Tk):
         self._load_fields_from_data()
         self.status_var.set(f"Loaded: {os.path.basename(path)}")
         self.preview.set_char(self.char_data)
+        self.preview2d.set_char(self.char_data)
         # try load atlas relative
         sp = self.char_data.get("sprites", {})
         af = sp.get("atlas_file", "")
@@ -703,6 +832,7 @@ class CharEditor(tk.Tk):
             messagebox.showerror("Atlas", str(e))
             return
         self.atlas_img = img
+        self.preview2d.set_atlas(img)
         # fit to canvas
         cw = self.atlas_canvas.winfo_width() or 400
         ch = 220
