@@ -1,0 +1,517 @@
+"""ObjectKart Mod SDK - character mod creator/editor.
+
+A small tkinter-based tool for creating and adjusting character mods.
+Features:
+  - Edit all character JSON fields (identity, gameplay, appearance, sprites).
+  - Load / preview an atlas PNG with a frame grid overlay.
+  - Generate a ready-to-install mod pack under Content/Mods/<pack>/.
+  - Live 3D preview of the character billboard on a kart (orbit camera).
+
+Run:  python sdk.py
+"""
+import copy
+import json
+import os
+import math
+import shutil
+import tkinter as tk
+from tkinter import ttk, filedialog, colorchooser, messagebox
+
+try:
+    from PIL import Image, ImageTk
+    HAS_PIL = True
+except Exception:
+    HAS_PIL = False
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TEMPLATE_PATH = os.path.join(HERE, "templates", "character_template.json")
+
+DEFAULT_CHAR = None
+if os.path.exists(TEMPLATE_PATH):
+    with open(TEMPLATE_PATH, encoding="utf-8") as f:
+        DEFAULT_CHAR = json.load(f)
+
+
+def deep_copy(obj):
+    return copy.deepcopy(obj)
+
+
+class Vec3:
+    def __init__(self, x, y, z):
+        self.x, self.y, self.z = x, y, z
+
+
+def project(px, py, pz, cam, w, h):
+    """Perspective projection with orbit camera. Returns (sx, sy, depth)."""
+    # rotate around Y then X
+    cy = math.cos(cam.yaw)
+    sy = math.sin(cam.yaw)
+    cx = math.cos(cam.pitch)
+    sx = math.sin(cam.pitch)
+    x = px * cy + pz * sy
+    z = -px * sy + pz * cy
+    y = py
+    # pitch
+    y2 = y * cx - z * sx
+    z2 = y * sx + z * cx
+    # translate by camera distance
+    z2 += cam.dist
+    if z2 <= 0.1:
+        z2 = 0.1
+    f = cam.fov / z2
+    sx2 = w * 0.5 + x * f
+    sy2 = h * 0.5 - y2 * f
+    return sx2, sy2, z2
+
+
+class Camera:
+    def __init__(self):
+        self.yaw = 0.6
+        self.pitch = 0.35
+        self.dist = 6.0
+        self.fov = 400.0
+
+
+class Preview3D(tk.Canvas):
+    def __init__(self, master, char_data, **kw):
+        super().__init__(master, **kw)
+        self.char_data = char_data
+        self.cam = Camera()
+        self._drag_start = None
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<B1-Motion>", self._on_drag)
+        self.bind("<MouseWheel>", self._on_wheel)
+        self.bind("<Configure>", lambda e: self.redraw())
+
+    def set_char(self, char_data):
+        self.char_data = char_data
+        self.redraw()
+
+    def _on_press(self, e):
+        self._drag_start = (e.x, e.y, self.cam.yaw, self.cam.pitch)
+
+    def _on_drag(self, e):
+        if not self._drag_start:
+            return
+        x0, y0, yaw0, pitch0 = self._drag_start
+        self.cam.yaw = yaw0 + (e.x - x0) * 0.01
+        self.cam.pitch = max(-1.2, min(1.2, pitch0 + (e.y - y0) * 0.01))
+        self.redraw()
+
+    def _on_wheel(self, e):
+        self.cam.dist = max(2.0, min(15.0, self.cam.dist - e.delta / 120.0))
+        self.redraw()
+
+    def redraw(self):
+        self.delete("all")
+        w = self.winfo_width() or 400
+        h = self.winfo_height() or 300
+        cd = self.char_data or {}
+        color = cd.get("color", [0.9, 0.4, 0.3])
+        height = cd.get("height", 1.15)
+        mount = cd.get("mount", [0, 0.62, 0.12])
+
+        # ground grid
+        for i in range(-6, 7):
+            a = project(i, 0, -6, self.cam, w, h)
+            b = project(i, 0, 6, self.cam, w, h)
+            self.create_line(a[0], a[1], b[0], b[1], fill="#334", width=1)
+            a = project(-6, 0, i, self.cam, w, h)
+            b = project(6, 0, i, self.cam, w, h)
+            self.create_line(a[0], a[1], b[0], b[1], fill="#334", width=1)
+
+        # kart box
+        kart = [
+            (-0.8, 0.0, -1.2), (0.8, 0.0, -1.2), (0.8, 0.0, 1.2), (-0.8, 0.0, 1.2),
+            (-0.8, 0.6, -1.2), (0.8, 0.6, -1.2), (0.8, 0.6, 1.2), (-0.8, 0.6, 1.2),
+        ]
+        edges = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4),
+                 (0, 4), (1, 5), (2, 6), (3, 7)]
+        pts = [project(p[0], p[1], p[2], self.cam, w, h) for p in kart]
+        for a, b in edges:
+            self.create_line(pts[a][0], pts[a][1], pts[b][0], pts[b][1], fill="#889", width=2)
+
+        # character billboard (quad) at mount, height tall
+        mx, my, mz = mount
+        hw = 0.45
+        hh = height
+        quad = [
+            (mx - hw, my, mz), (mx + hw, my, mz),
+            (mx + hw, my + hh, mz), (mx - hw, my + hh, mz),
+        ]
+        qpts = [project(p[0], p[1], p[2], self.cam, w, h) for p in quad]
+        r, g, b = color
+        fill = "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
+        self.create_polygon([c for pt in qpts for c in (pt[0], pt[1])],
+                            fill=fill, outline="#fff", width=1)
+        # silhouette circle hint
+        self.create_text(w // 2, 20, text=cd.get("display_name", "CHARACTER"),
+                         fill="#fff", font=("Consolas", 12, "bold"))
+
+
+class CharEditor(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("ObjectKart Mod SDK - Character Editor")
+        self.geometry("1180x760")
+        self.char_data = deep_copy(DEFAULT_CHAR) if DEFAULT_CHAR else {}
+        self.atlas_path = None
+        self.atlas_img = None  # PIL image
+        self.atlas_tk = None
+
+        self._build_ui()
+        self._load_fields_from_data()
+        self.preview.redraw()
+
+    # ---------- UI ----------
+    def _build_ui(self):
+        # top toolbar
+        bar = ttk.Frame(self)
+        bar.pack(side=tk.TOP, fill=tk.X, padx=6, pady=4)
+        ttk.Button(bar, text="New", command=self.new_char).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text="Open JSON", command=self.open_json).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text="Save JSON", command=self.save_json).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text="Load Atlas", command=self.load_atlas).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text="Export Mod Pack", command=self.export_pack).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text="Validate", command=self.validate).pack(side=tk.LEFT, padx=2)
+
+        # main paned
+        paned = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
+        paned.pack(fill=tk.BOTH, expand=True, padx=6, pady=4)
+
+        # left: form in scrollable canvas
+        left_frame = ttk.Frame(paned)
+        paned.add(left_frame, weight=1)
+        canvas = tk.Canvas(left_frame)
+        sb = ttk.Scrollbar(left_frame, orient=tk.VERTICAL, command=canvas.yview)
+        canvas.configure(yscrollcommand=sb.set)
+        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.form = ttk.Frame(canvas)
+        canvas.create_window((0, 0), window=self.form, anchor="nw")
+        self.form.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+
+        # right: preview + atlas
+        right = ttk.Frame(paned)
+        paned.add(right, weight=1)
+        ttk.Label(right, text="3D Preview (drag to orbit, wheel to zoom)").pack()
+        self.preview = Preview3D(right, self.char_data, bg="#1a1a2e", width=520, height=340)
+        self.preview.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        ttk.Label(right, text="Atlas Preview").pack()
+        self.atlas_canvas = tk.Canvas(right, bg="#222", height=220)
+        self.atlas_canvas.pack(fill=tk.X, padx=4, pady=4)
+
+        self._build_form(self.form)
+
+    def _build_form(self, parent):
+        r = 0
+        def row(label, widget_factory):
+            nonlocal r
+            ttk.Label(parent, text=label).grid(row=r, column=0, sticky="w", padx=4, pady=2)
+            w = widget_factory(parent)
+            w.grid(row=r, column=1, sticky="ew", padx=4, pady=2)
+            r += 1
+            return w
+
+        parent.columnconfigure(1, weight=1)
+
+        ttk.Label(parent, text="=== Identity ===", font=("Consolas", 10, "bold")).grid(row=r, column=0, columnspan=2, sticky="w", pady=(8, 2)); r += 1
+        self.v_id = tk.StringVar()
+        row("id", lambda p: ttk.Entry(p, textvariable=self.v_id))
+        self.v_name = tk.StringVar()
+        row("display_name", lambda p: ttk.Entry(p, textvariable=self.v_name))
+        self.v_desc = tk.StringVar()
+        row("description", lambda p: ttk.Entry(p, textvariable=self.v_desc))
+        self.v_kart = tk.StringVar()
+        row("kart", lambda p: ttk.Entry(p, textvariable=self.v_kart))
+
+        ttk.Label(parent, text="=== Gameplay ===", font=("Consolas", 10, "bold")).grid(row=r, column=0, columnspan=2, sticky="w", pady=(8, 2)); r += 1
+        self.v_height = tk.DoubleVar()
+        row("height", lambda p: ttk.Entry(p, textvariable=self.v_height))
+        self.v_color = tk.StringVar()
+        row("color (r,g,b)", lambda p: ttk.Entry(p, textvariable=self.v_color))
+        self.v_hyst = tk.DoubleVar()
+        row("view_hysteresis", lambda p: ttk.Entry(p, textvariable=self.v_hyst))
+        self.v_skill = tk.DoubleVar()
+        row("ai_skill", lambda p: ttk.Entry(p, textvariable=self.v_skill))
+        self.v_agg = tk.DoubleVar()
+        row("ai_aggression", lambda p: ttk.Entry(p, textvariable=self.v_agg))
+        self.v_sil = tk.StringVar()
+        row("silhouette", lambda p: ttk.Entry(p, textvariable=self.v_sil))
+        self.v_mount = tk.StringVar()
+        row("mount (x,y,z)", lambda p: ttk.Entry(p, textvariable=self.v_mount))
+        self.v_wheel = tk.StringVar()
+        row("steering_wheel (oy,scale,rs)", lambda p: ttk.Entry(p, textvariable=self.v_wheel))
+
+        ttk.Label(parent, text="=== Sprites ===", font=("Consolas", 10, "bold")).grid(row=r, column=0, columnspan=2, sticky="w", pady=(8, 2)); r += 1
+        self.v_aw = tk.IntVar()
+        row("atlas_width", lambda p: ttk.Entry(p, textvariable=self.v_aw))
+        self.v_ah = tk.IntVar()
+        row("atlas_height", lambda p: ttk.Entry(p, textvariable=self.v_ah))
+        self.v_fw = tk.IntVar()
+        row("frame_width", lambda p: ttk.Entry(p, textvariable=self.v_fw))
+        self.v_fh = tk.IntVar()
+        row("frame_height", lambda p: ttk.Entry(p, textvariable=self.v_fh))
+        self.v_cols = tk.IntVar()
+        row("columns", lambda p: ttk.Entry(p, textvariable=self.v_cols))
+        self.v_body = tk.StringVar()
+        row("body frames", lambda p: ttk.Entry(p, textvariable=self.v_body))
+        self.v_wheel_frame = tk.IntVar()
+        row("wheel frame", lambda p: ttk.Entry(p, textvariable=self.v_wheel_frame))
+        self.v_pivot = tk.StringVar()
+        row("pivot (x,y)", lambda p: ttk.Entry(p, textvariable=self.v_pivot))
+        self.v_atlas_file = tk.StringVar()
+        row("atlas_file", lambda p: ttk.Entry(p, textvariable=self.v_atlas_file))
+
+        ttk.Label(parent, text="=== Emotions ===", font=("Consolas", 10, "bold")).grid(row=r, column=0, columnspan=2, sticky="w", pady=(8, 2)); r += 1
+        self.v_emotions = tk.StringVar()
+        row("emotions (comma)", lambda p: ttk.Entry(p, textvariable=self.v_emotions))
+        self.v_defemo = tk.StringVar()
+        row("default_emotion", lambda p: ttk.Entry(p, textvariable=self.v_defemo))
+
+        # trace updates to preview
+        for v in (self.v_color, self.v_height, self.v_name):
+            v.trace_add("write", lambda *a: self.preview.redraw())
+
+    def _load_fields_from_data(self):
+        d = self.char_data or {}
+        self.v_id.set(d.get("id", ""))
+        self.v_name.set(d.get("display_name", ""))
+        self.v_desc.set(d.get("description", ""))
+        self.v_kart.set(d.get("kart", ""))
+        self.v_height.set(d.get("height", 1.15))
+        self.v_color.set(",".join(str(x) for x in d.get("color", [0.9, 0.4, 0.3])))
+        self.v_hyst.set(d.get("view_hysteresis", 0.55))
+        self.v_skill.set(d.get("ai_skill", 0.95))
+        self.v_agg.set(d.get("ai_aggression", 1.0))
+        self.v_sil.set(d.get("silhouette", "circle"))
+        self.v_mount.set(",".join(str(x) for x in d.get("mount", [0, 0.6, 0.1])))
+        sw = d.get("steering_wheel", {})
+        self.v_wheel.set("{},{},{}".format(sw.get("offset_y", 0.16), sw.get("scale", 0.52), sw.get("rotation_scale", 0.55)))
+        sp = d.get("sprites", {})
+        self.v_aw.set(sp.get("atlas_width", 512))
+        self.v_ah.set(sp.get("atlas_height", 448))
+        self.v_fw.set(sp.get("frame_width", 64))
+        self.v_fh.set(sp.get("frame_height", 64))
+        self.v_cols.set(sp.get("columns", 8))
+        self.v_body.set(",".join(str(x) for x in sp.get("body", [])))
+        self.v_wheel_frame.set(sp.get("wheel", -1))
+        self.v_pivot.set(",".join(str(x) for x in sp.get("pivot", [0.5, 0.95])))
+        self.v_atlas_file.set(sp.get("atlas_file", ""))
+        self.v_emotions.set(",".join(d.get("emotions", [])))
+        self.v_defemo.set(d.get("default_emotion", "normal"))
+
+    def _collect_data(self):
+        def parse_list(s, cast=float):
+            out = []
+            for tok in s.replace(";", ",").split(","):
+                tok = tok.strip()
+                if tok == "":
+                    continue
+                out.append(cast(tok))
+            return out
+        d = deep_copy(self.char_data) if self.char_data else {}
+        d["id"] = self.v_id.get().strip()
+        d["display_name"] = self.v_name.get().strip()
+        d["description"] = self.v_desc.get().strip()
+        d["kart"] = self.v_kart.get().strip()
+        d["height"] = float(self.v_height.get())
+        d["color"] = parse_list(self.v_color.get(), float)
+        d["view_hysteresis"] = float(self.v_hyst.get())
+        d["ai_skill"] = float(self.v_skill.get())
+        d["ai_aggression"] = float(self.v_agg.get())
+        d["silhouette"] = self.v_sil.get().strip()
+        d["mount"] = parse_list(self.v_mount.get(), float)
+        oy, sc, rs = [x.strip() for x in self.v_wheel.get().split(",")]
+        d["steering_wheel"] = {"offset_y": float(oy), "scale": float(sc), "rotation_scale": float(rs)}
+        sp = d.setdefault("sprites", {})
+        sp["atlas_width"] = int(self.v_aw.get())
+        sp["atlas_height"] = int(self.v_ah.get())
+        sp["frame_width"] = int(self.v_fw.get())
+        sp["frame_height"] = int(self.v_fh.get())
+        sp["columns"] = int(self.v_cols.get())
+        sp["body"] = parse_list(self.v_body.get(), int)
+        sp["wheel"] = int(self.v_wheel_frame.get())
+        sp["pivot"] = parse_list(self.v_pivot.get(), float)
+        sp["atlas_file"] = self.v_atlas_file.get().strip()
+        d["emotions"] = [e.strip() for e in self.v_emotions.get().split(",") if e.strip()]
+        d["default_emotion"] = self.v_defemo.get().strip()
+        # rebuild color for preview
+        self.char_data = d
+        return d
+
+    def new_char(self):
+        self.char_data = deep_copy(DEFAULT_CHAR) if DEFAULT_CHAR else {}
+        self._load_fields_from_data()
+        self.preview.set_char(self.char_data)
+        self._refresh_atlas()
+
+    def open_json(self):
+        path = filedialog.askopenfilename(filetypes=[("JSON", "*.json")])
+        if not path:
+            return
+        with open(path, encoding="utf-8") as f:
+            self.char_data = json.load(f)
+        self._load_fields_from_data()
+        self.preview.set_char(self.char_data)
+        # try load atlas relative
+        sp = self.char_data.get("sprites", {})
+        af = sp.get("atlas_file", "")
+        if af:
+            base = os.path.dirname(path)
+            full = os.path.join(base, af)
+            if os.path.exists(full):
+                self.atlas_path = full
+                self._refresh_atlas()
+
+    def save_json(self):
+        d = self._collect_data()
+        path = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("JSON", "*.json")])
+        if not path:
+            return
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(d, f, indent=2)
+            f.write("\n")
+        messagebox.showinfo("Saved", path)
+
+    def load_atlas(self):
+        path = filedialog.askopenfilename(filetypes=[("Images", "*.png;*.jpg;*.jpeg")])
+        if not path:
+            return
+        if not HAS_PIL:
+            messagebox.showerror("Pillow missing", "Pillow is required for atlas preview.")
+            return
+        self.atlas_path = path
+        self.v_atlas_file.set(os.path.basename(path))
+        self._refresh_atlas()
+
+    def _refresh_atlas(self):
+        self.atlas_canvas.delete("all")
+        if not self.atlas_path or not HAS_PIL:
+            return
+        try:
+            img = Image.open(self.atlas_path)
+        except Exception as e:
+            messagebox.showerror("Atlas", str(e))
+            return
+        self.atlas_img = img
+        # fit to canvas
+        cw = self.atlas_canvas.winfo_width() or 400
+        ch = 220
+        scale = min(cw / img.width, ch / img.height)
+        nw, nh = max(1, int(img.width * scale)), max(1, int(img.height * scale))
+        disp = img.resize((nw, nh))
+        self.atlas_tk = ImageTk.PhotoImage(disp)
+        self.atlas_canvas.create_image(0, 0, anchor="nw", image=self.atlas_tk)
+        # grid overlay
+        sp = self._collect_data().get("sprites", {})
+        fw = sp.get("frame_width", 64)
+        fh = sp.get("frame_height", 64)
+        cols = sp.get("columns", 8)
+        aw = sp.get("atlas_width", img.width)
+        ah = sp.get("atlas_height", img.height)
+        sx = nw / aw
+        sy = nh / ah
+        rows = ah // fh if fh else 1
+        for c in range(cols + 1):
+            x = c * fw * sx
+            self.atlas_canvas.create_line(x, 0, x, rows * fh * sy, fill="#0f0", width=1)
+        for r in range(rows + 1):
+            y = r * fh * sy
+            self.atlas_canvas.create_line(0, y, cols * fw * sx, y, fill="#0f0", width=1)
+
+    def validate(self):
+        d = self._collect_data()
+        errors = []
+        if not d.get("id"):
+            errors.append("id is required")
+        if not d.get("display_name"):
+            errors.append("display_name is required")
+        sp = d.get("sprites", {})
+        if sp.get("atlas_width", 0) <= 0 or sp.get("atlas_height", 0) <= 0:
+            errors.append("atlas dimensions invalid")
+        if sp.get("frame_width", 0) <= 0 or sp.get("frame_height", 0) <= 0:
+            errors.append("frame dimensions invalid")
+        if sp.get("columns", 0) <= 0:
+            errors.append("columns must be > 0")
+        # validate frame indices
+        aw = sp.get("atlas_width", 0)
+        ah = sp.get("atlas_height", 0)
+        fw = sp.get("frame_width", 1)
+        fh = sp.get("frame_height", 1)
+        cols = sp.get("columns", 1)
+        rows = ah // fh if fh else 0
+        maxidx = cols * rows - 1
+        for idx in sp.get("body", []):
+            if idx < 0 or idx > maxidx:
+                errors.append(f"body frame {idx} out of range (0..{maxidx})")
+        for emo, frames in sp.get("emotions", {}).items():
+            for idx in frames:
+                if idx < 0 or idx > maxidx:
+                    errors.append(f"emotion {emo} frame {idx} out of range")
+        if errors:
+            messagebox.showerror("Validation errors", "\n".join(errors))
+        else:
+            messagebox.showinfo("Validation", "OK - character definition is valid.")
+
+    def export_pack(self):
+        d = self._collect_data()
+        if not d.get("id"):
+            messagebox.showerror("Export", "id is required")
+            return
+        pack_name = d["id"].split(".")[0] if "." in d["id"] else "mymod"
+        # sanitize
+        pack_name = "".join(ch for ch in pack_name if ch.isalnum() or ch in "-_").lower() or "mymod"
+        char_slug = d["id"].split(".")[-1] if "." in d["id"] else d["id"]
+        char_slug = "".join(ch for ch in char_slug if ch.isalnum() or ch in "-_").lower() or "character"
+
+        out_root = filedialog.askdirectory(title="Choose output root (Content/Mods or a mod folder)")
+        if not out_root:
+            return
+        pack_root = os.path.join(out_root, pack_name)
+        char_dir = os.path.join(pack_root, "Characters", char_slug)
+        os.makedirs(char_dir, exist_ok=True)
+
+        # write character json
+        char_path = os.path.join(char_dir, char_slug + ".json")
+        with open(char_path, "w", encoding="utf-8") as f:
+            json.dump(d, f, indent=2)
+            f.write("\n")
+
+        # copy atlas
+        if self.atlas_path and os.path.exists(self.atlas_path):
+            shutil.copy2(self.atlas_path, os.path.join(char_dir, os.path.basename(self.atlas_path)))
+            d["sprites"]["atlas_file"] = os.path.basename(self.atlas_path)
+            # rewrite with atlas_file
+            with open(char_path, "w", encoding="utf-8") as f:
+                json.dump(d, f, indent=2)
+                f.write("\n")
+
+        # manifest
+        manifest = {
+            "schema": 1,
+            "id": pack_name,
+            "name": pack_name.upper(),
+            "version": "0.1.0",
+            "game_version": "0.1.0",
+            "dependencies": [],
+            "characters": [f"Characters/{char_slug}/{char_slug}.json"],
+            "karts": [],
+            "tracks": [],
+            "items": [],
+        }
+        with open(os.path.join(pack_root, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=2)
+            f.write("\n")
+
+        # install instructions
+        with open(os.path.join(pack_root, "README.txt"), "w", encoding="utf-8") as f:
+            f.write("ObjectKart character mod pack: " + pack_name + "\n")
+            f.write("Copy this folder to Content/Mods/ in your ObjectKart installation.\n")
+
+        messagebox.showinfo("Exported", f"Mod pack written to:\n{pack_root}")
+
+
+if __name__ == "__main__":
+    app = CharEditor()
+    app.mainloop()
