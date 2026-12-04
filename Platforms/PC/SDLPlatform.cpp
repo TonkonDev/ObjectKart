@@ -979,46 +979,6 @@ void SDLPlatform::mixVoices(Sint16* out, int frames)
 
 void SDLPlatform::loadSound(const std::string& id, const std::string& path)
 {
-    // Cooked PCM fast path: raw s16 mono samples with a tiny header, no WAV
-    // parsing or format conversion required.
-    if (path.size() >= 4 && path.compare(path.size() - 4, 4, ".pcm") == 0) {
-        std::ifstream file(path, std::ios::binary);
-        if (!file) {
-            log::warn("audio: could not open '" + path + "'");
-            return;
-        }
-        char magic[4];
-        file.read(magic, 4);
-        if (std::strncmp(magic, "OKPC", 4) != 0) {
-            log::warn("audio: bad magic in '" + path + "'");
-            return;
-        }
-        u32 sampleRate = 0, sampleCount = 0;
-        file.read(reinterpret_cast<char*>(&sampleRate), sizeof(sampleRate));
-        file.read(reinterpret_cast<char*>(&sampleCount), sizeof(sampleCount));
-        if (!file || sampleCount == 0) {
-            log::warn("audio: empty/bad header in '" + path + "'");
-            return;
-        }
-        SoundBuffer sound;
-        sound.samples.resize(sampleCount);
-        file.read(reinterpret_cast<char*>(sound.samples.data()),
-                  static_cast<std::streamsize>(sampleCount) * sizeof(s16));
-        if (static_cast<size_t>(file.gcount()) < sampleCount * sizeof(s16)) {
-            log::warn("audio: truncated pcm '" + path + "'");
-            return;
-        }
-        const int deviceRate = audioSpec_.freq > 0 ? audioSpec_.freq : 22050;
-        sound.rateScale = sampleRate > 0 ? static_cast<f32>(sampleRate) / static_cast<f32>(deviceRate)
-                                        : 1.0f;
-        const LoudnessInfo loudness = measureLoudness(sound.samples.data(), sound.samples.size());
-        sound.gain = loudness.gain;
-        if (audioDevice_) SDL_LockAudioDevice(audioDevice_);
-        sounds_[id] = std::move(sound);
-        if (audioDevice_) SDL_UnlockAudioDevice(audioDevice_);
-        return;
-    }
-
     SDL_AudioSpec spec;
     Uint8* buffer = nullptr;
     Uint32 length = 0;

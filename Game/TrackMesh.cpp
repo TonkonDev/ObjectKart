@@ -2,7 +2,6 @@
 
 #include "Rendering/MeshBuilder.h"
 
-#include <algorithm>
 #include <cmath>
 
 namespace ok {
@@ -261,18 +260,6 @@ bool buildTrackVisual(Renderer& renderer, const Track& track, TrackVisual& out, 
         return false;
     }
 
-    // Conservative bounding sphere for frustum culling.
-    {
-        Vec3 mn = builder.data().vertices.empty() ? Vec3(0,0,0) : builder.data().vertices[0].pos;
-        Vec3 mx = mn;
-        for (const Vertex& v : builder.data().vertices) {
-            mn.x = std::min(mn.x, v.pos.x); mn.y = std::min(mn.y, v.pos.y); mn.z = std::min(mn.z, v.pos.z);
-            mx.x = std::max(mx.x, v.pos.x); mx.y = std::max(mx.y, v.pos.y); mx.z = std::max(mx.z, v.pos.z);
-        }
-        out.boundsCenter = (mn + mx) * 0.5f;
-        const Vec3 half = (mx - mn) * 0.5f;
-        out.boundsRadius = std::sqrt(half.x*half.x + half.y*half.y + half.z*half.z);
-    }
     out.mesh = renderer.createMesh(builder.data().vertices, builder.data().indices);
     if (out.mesh == kInvalidMesh) {
         error = "failed to upload track mesh";

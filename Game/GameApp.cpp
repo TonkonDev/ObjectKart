@@ -73,26 +73,10 @@ void loadWavsInDir(Platform& platform, const std::string& dir, int& loaded)
             loadWavsInDir(platform, full, loaded);
         } else if (entry.name.size() > 4 &&
                    entry.name.compare(entry.name.size() - 4, 4, ".wav") == 0) {
-            // Prefer a cooked .pcm sibling when present (build-time conversion)
-            // so we skip the slower WAV parse path.
-            const std::string stem = entry.name.substr(0, entry.name.size() - 4);
-            const std::string pcmPath = fileio::join(dir, stem + ".pcm");
-            bool hasPcm = false;
-            for (const fileio::DirEntry& sibling : entries) {
-                if (sibling.name == stem + ".pcm") { hasPcm = true; break; }
-            }
-            if (hasPcm) continue;
             // The generated placeholder effects are a bare 44-byte WAV header.
             // They hold no samples, so skip them instead of warning at load.
             if (entry.size < 200) continue;
-            platform.loadSound(stem, full);
-            ++loaded;
-        } else if (entry.name.size() > 4 &&
-                   entry.name.compare(entry.name.size() - 4, 4, ".pcm") == 0) {
-            // Skip empty placeholder pcm files (header only).
-            if (entry.size < 16) continue;
-            const std::string stem = entry.name.substr(0, entry.name.size() - 4);
-            platform.loadSound(stem, full);
+            platform.loadSound(entry.name.substr(0, entry.name.size() - 4), full);
             ++loaded;
         }
     }
@@ -1756,26 +1740,16 @@ void GameApp::renderRace()
     renderer_->beginFrame(Color(0.45f, 0.68f, 0.92f));
 
     if (race_) {
-        const Mat4 viewProj = camera_.view * camera_.projection;
-        // Frustum cull the whole track mesh (conservative sphere test).
-        bool trackVisible = true;
-        if (trackVisual_.mesh != kInvalidMesh && trackVisual_.boundsRadius > 0.0f) {
-            const Vec3 ndc = viewProj.transformPoint(trackVisual_.boundsCenter);
-            const f32 r = trackVisual_.boundsRadius;
-            // Project radius roughly; use a conservative screen-space test.
-            if (ndc.z < -1.0f - r * 0.01f || ndc.z > 1.0f + r * 0.01f) trackVisible = false;
-            else if (ndc.x < -1.0f - r * 0.01f || ndc.x > 1.0f + r * 0.01f) trackVisible = false;
-            else if (ndc.y < -1.0f - r * 0.01f || ndc.y > 1.0f + r * 0.01f) trackVisible = false;
-        }
         Material trackMaterial;
         trackMaterial.tint = Color(1, 1, 1, 1);
-        if (trackVisible) renderer_->drawMesh(trackVisual_.mesh, Mat4::identity(), trackMaterial);
+        renderer_->drawMesh(trackVisual_.mesh, Mat4::identity(), trackMaterial);
         skidMarks_.render(*renderer_);
 
         Material itemMaterial;
         itemMaterial.tint = Color(1, 1, 1, 1);
         const f32 time = race_->raceTime();
         const std::vector<Racer>& racers = race_->racers();
+        const Mat4 viewProj = camera_.view * camera_.projection;
         const Track& track = race_->track();
         const std::vector<BarrierSegment>& barrierSegments = track.barrierSegments();
         auto inView = [&](const Vec3& pos, f32 radius) {

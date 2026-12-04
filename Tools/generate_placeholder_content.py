@@ -158,20 +158,22 @@ def main():
         "items": items,
     }
     # Sound effect and music placeholder folders.
-    sound_names = ["engine_idle.pcm", "engine_rev.pcm", "skid.pcm", "boost.pcm",
-                   "item_pickup.pcm", "item_use.pcm", "collision.pcm", "wall_hit.pcm",
-                   "landing.pcm", "menu_move.pcm", "menu_confirm.pcm", "countdown.pcm",
-                   "go.pcm", "lap.pcm", "finish.pcm"]
-    music_names = ["menu_theme.pcm", "race_theme.pcm", "results_theme.pcm"]
+    sound_names = ["engine_idle.wav", "engine_rev.wav", "skid.wav", "boost.wav",
+                   "item_pickup.wav", "item_use.wav", "collision.wav", "wall_hit.wav",
+                   "landing.wav", "menu_move.wav", "menu_confirm.wav", "countdown.wav",
+                   "go.wav", "lap.wav", "finish.wav"]
+    music_names = ["menu_theme.wav", "race_theme.wav", "results_theme.wav"]
     import struct
-    pcm_header = b"OKPC" + struct.pack("<II", 22050, 0)
+    wav_header = (b"RIFF" + struct.pack("<I", 36) + b"WAVE" +
+                  b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, 22050, 22050 * 2, 2, 16) +
+                  b"data" + struct.pack("<I", 0))
     for folder, names in (("Sounds", sound_names), ("Music", music_names)):
         os.makedirs(os.path.join(ROOT, folder), exist_ok=True)
         for name in names:
             path = os.path.join(ROOT, folder, name)
             if not os.path.exists(path):
                 with open(path, "wb") as handle:
-                    handle.write(pcm_header)
+                    handle.write(wav_header)
 
     manifest["sounds"] = "Sounds"
     manifest["music"] = "Music"
