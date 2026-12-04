@@ -80,6 +80,9 @@ class Preview3D(tk.Canvas):
         self._drag_start = None
         self._turntable = False
         self._turntable_job = None
+        self.atlas_img = None
+        self.body_frames = []
+        self.fw = 64; self.fh = 64; self.cols = 8
         self.bind("<ButtonPress-1>", self._on_press)
         self.bind("<B1-Motion>", self._on_drag)
         self.bind("<MouseWheel>", self._on_wheel)
@@ -87,7 +90,25 @@ class Preview3D(tk.Canvas):
 
     def set_char(self, char_data):
         self.char_data = char_data
+        cd = char_data or {}
+        sp = cd.get("sprites", {})
+        self.body_frames = sp.get("body", []) or []
+        self.fw = sp.get("frame_width", 64)
+        self.fh = sp.get("frame_height", 64)
+        self.cols = sp.get("columns", 8)
         self.redraw()
+
+    def set_atlas(self, img):
+        self.atlas_img = img
+        self.redraw()
+
+    def _current_frame_idx(self):
+        if not self.body_frames:
+            return None
+        n = len(self.body_frames)
+        ang = (self.cam.yaw / (2 * math.pi)) % 1.0
+        i = int(round(ang * n)) % n
+        return self.body_frames[i]
 
     def toggle_turntable(self):
         self._turntable = not self._turntable
@@ -148,19 +169,40 @@ class Preview3D(tk.Canvas):
         for a, b in edges:
             self.create_line(pts[a][0], pts[a][1], pts[b][0], pts[b][1], fill="#889", width=2)
 
-        # character billboard (quad) at mount, height tall
+        # character billboard sprite at mount
         mx, my, mz = mount
-        hw = 0.45
-        hh = height
-        quad = [
-            (mx - hw, my, mz), (mx + hw, my, mz),
-            (mx + hw, my + hh, mz), (mx - hw, my + hh, mz),
-        ]
-        qpts = [project(p[0], p[1], p[2], self.cam, w, h) for p in quad]
-        r, g, b = color
-        fill = "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
-        self.create_polygon([c for pt in qpts for c in (pt[0], pt[1])],
-                            fill=fill, outline="#fff", width=1)
+        center = project(mx, my + height * 0.5, mz, self.cam, w, h)
+        depth = center[2]
+        scale = 400.0 / max(0.1, depth) * (height / 1.15)
+        fw = max(1, int(self.fw * scale * 0.5))
+        fh = max(1, int(self.fh * scale * 0.5))
+        frame_idx = self._current_frame_idx()
+        drawn = False
+        if self.atlas_img is not None and frame_idx is not None:
+            try:
+                from PIL import Image, ImageTk
+                c = frame_idx % self.cols
+                r = frame_idx // self.cols
+                x0 = c * self.fw; y0 = r * self.fh
+                frame = self.atlas_img.crop((x0, y0, x0 + self.fw, y0 + self.fh))
+                disp = frame.resize((max(1, fw), max(1, fh)))
+                self._tkimg3d = ImageTk.PhotoImage(disp)
+                self.create_image(center[0], center[1], image=self._tkimg3d)
+                drawn = True
+            except Exception:
+                drawn = False
+        if not drawn:
+            r, g, b = color
+            fill = "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
+            hw = 0.45
+            hh = height
+            quad = [
+                (mx - hw, my, mz), (mx + hw, my, mz),
+                (mx + hw, my + hh, mz), (mx - hw, my + hh, mz),
+            ]
+            qpts = [project(p[0], p[1], p[2], self.cam, w, h) for p in quad]
+            self.create_polygon([c for pt in qpts for c in (pt[0], pt[1])],
+                                fill=fill, outline="#fff", width=1)
         # mount marker
         mx, my, mz = mount
         mpt = project(mx, my, mz, self.cam, w, h)
@@ -968,6 +1010,7 @@ class CharEditor(tk.Tk):
             messagebox.showerror("Atlas", str(e))
             return
         self.atlas_img = img
+        self.preview.set_atlas(img)
         self.preview2d.set_atlas(img)
         # fit to canvas
         cw = self.atlas_canvas.winfo_width() or 400
