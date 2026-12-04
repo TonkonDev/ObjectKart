@@ -78,6 +78,8 @@ class Preview3D(tk.Canvas):
         self.char_data = char_data
         self.cam = Camera()
         self._drag_start = None
+        self._turntable = False
+        self._turntable_job = None
         self.bind("<ButtonPress-1>", self._on_press)
         self.bind("<B1-Motion>", self._on_drag)
         self.bind("<MouseWheel>", self._on_wheel)
@@ -86,6 +88,21 @@ class Preview3D(tk.Canvas):
     def set_char(self, char_data):
         self.char_data = char_data
         self.redraw()
+
+    def toggle_turntable(self):
+        self._turntable = not self._turntable
+        if self._turntable:
+            self._tick_turntable()
+        elif self._turntable_job is not None:
+            self.after_cancel(self._turntable_job)
+            self._turntable_job = None
+
+    def _tick_turntable(self):
+        if not self._turntable:
+            return
+        self.cam.yaw += 0.02
+        self.redraw()
+        self._turntable_job = self.after(30, self._tick_turntable)
 
     def _on_press(self, e):
         self._drag_start = (e.x, e.y, self.cam.yaw, self.cam.pitch)
@@ -144,6 +161,11 @@ class Preview3D(tk.Canvas):
         fill = "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
         self.create_polygon([c for pt in qpts for c in (pt[0], pt[1])],
                             fill=fill, outline="#fff", width=1)
+        # mount marker
+        mx, my, mz = mount
+        mpt = project(mx, my, mz, self.cam, w, h)
+        self.create_oval(mpt[0]-4, mpt[1]-4, mpt[0]+4, mpt[1]+4, fill="#ff0", outline="#000")
+        self.create_text(mpt[0]+8, mpt[1], text="mount", fill="#ff0", font=("Consolas", 8), anchor="w")
         # silhouette circle hint
         self.create_text(w // 2, 20, text=cd.get("display_name", "CHARACTER"),
                          fill="#fff", font=("Consolas", 12, "bold"))
@@ -156,6 +178,7 @@ class CharEditor(tk.Tk):
         self.geometry("1180x760")
         self.char_data = deep_copy(DEFAULT_CHAR) if DEFAULT_CHAR else {}
         self._undo_stack = []
+        self._redo_stack = []
         self._push_undo()
         self.atlas_path = None
         self.atlas_img = None  # PIL image
@@ -163,6 +186,7 @@ class CharEditor(tk.Tk):
 
         self._build_ui()
         self.bind_all('<Control-z>', lambda e: self.undo())
+        self.bind_all('<Control-y>', lambda e: self.redo())
         self.bind_all('<Control-n>', lambda e: self.new_char())
         self.bind_all('<Control-o>', lambda e: self.open_json())
         self.bind_all('<Control-s>', lambda e: self.save_json())
@@ -189,11 +213,15 @@ class CharEditor(tk.Tk):
         ttk.Label(bar, text="Atlas:").pack(side=tk.LEFT, padx=(2, 0))
         ttk.Button(bar, text="Load", command=self.load_atlas).pack(side=tk.LEFT, padx=1)
         ttk.Button(bar, text="Create", command=self.create_atlas_from_images).pack(side=tk.LEFT, padx=1)
+        ttk.Button(bar, text="Placeholder", command=self.create_placeholder_atlas).pack(side=tk.LEFT, padx=1)
+        ttk.Button(bar, text="Slice", command=self.slice_atlas).pack(side=tk.LEFT, padx=1)
         ttk.Separator(bar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=4)
         # Actions group
         ttk.Button(bar, text="Validate", command=self.validate).pack(side=tk.LEFT, padx=1)
+        ttk.Button(bar, text="Emotions", command=self.edit_emotions).pack(side=tk.LEFT, padx=1)
         ttk.Button(bar, text="Export", command=self.export_pack).pack(side=tk.LEFT, padx=1)
         ttk.Button(bar, text="Undo", command=self.undo).pack(side=tk.LEFT, padx=1)
+        ttk.Button(bar, text="Redo", command=self.redo).pack(side=tk.LEFT, padx=1)
 
         # main paned
         paned = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
@@ -217,11 +245,48 @@ class CharEditor(tk.Tk):
         ttk.Label(right, text="3D Preview (drag to orbit, wheel to zoom)").pack()
         self.preview = Preview3D(right, self.char_data, bg="#1a1a2e", width=520, height=340)
         self.preview.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        pctrl = ttk.Frame(right)
+        pctrl.pack(fill=tk.X, padx=4, pady=2)
+        ttk.Button(pctrl, text="Turntable", command=self.preview.toggle_turntable).pack(side=tk.LEFT, padx=2)
+        ttk.Button(pctrl, text="Screenshot", command=self.screenshot_preview).pack(side=tk.LEFT, padx=2)
         ttk.Label(right, text="Atlas Preview").pack()
         self.atlas_canvas = tk.Canvas(right, bg="#222", height=220)
         self.atlas_canvas.pack(fill=tk.X, padx=4, pady=4)
+        self.atlas_canvas.bind("<Motion>", self._atlas_hover)
+        self.atlas_canvas.bind("<Button-1>", self._atlas_click)
+        self._atlas_sx = 1.0
+        self._atlas_sy = 1.0
+        self._atlas_fw = 64
+        self._atlas_fh = 64
+        self._atlas_cols = 8
+        self._atlas_tooltip = None
 
         self._build_form(self.form)
+
+    def _slider_entry(self, parent, var, lo, hi, step):
+        f = ttk.Frame(parent)
+        e = ttk.Entry(f, textvariable=var, width=6)
+        e.pack(side=tk.LEFT)
+        sc = ttk.Scale(f, from_=lo, to=hi, orient=tk.HORIZONTAL, variable=var, length=120)
+        sc.pack(side=tk.LEFT, padx=4)
+        return f
+
+    def _color_entry(self, parent, var):
+        f = ttk.Frame(parent)
+        e = ttk.Entry(f, textvariable=var)
+        e.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        def pick():
+            try:
+                parts = [float(x) for x in var.get().split(",")]
+                init = "#%02x%02x%02x" % (int(parts[0]*255), int(parts[1]*255), int(parts[2]*255))
+            except Exception:
+                init = "#e05c4c"
+            c = colorchooser.askcolor(color=init, title="Pick color")
+            if c and c[0]:
+                r, g, b = c[0]
+                var.set("{:.2f},{:.2f},{:.2f}".format(r/255, g/255, b/255))
+        ttk.Button(f, text="Pick", command=pick).pack(side=tk.LEFT, padx=2)
+        return f
 
     def _build_form(self, parent):
         r = 0
@@ -247,15 +312,15 @@ class CharEditor(tk.Tk):
 
         ttk.Label(parent, text="=== Gameplay ===", font=("Consolas", 10, "bold")).grid(row=r, column=0, columnspan=2, sticky="w", pady=(8, 2)); r += 1
         self.v_height = tk.DoubleVar()
-        row("height", lambda p: ttk.Entry(p, textvariable=self.v_height))
+        row("height", lambda p: self._slider_entry(p, self.v_height, 0.5, 2.0, 0.01))
         self.v_color = tk.StringVar()
-        row("color (r,g,b)", lambda p: ttk.Entry(p, textvariable=self.v_color))
+        row("color (r,g,b)", lambda p: self._color_entry(p, self.v_color))
         self.v_hyst = tk.DoubleVar()
-        row("view_hysteresis", lambda p: ttk.Entry(p, textvariable=self.v_hyst))
+        row("view_hysteresis", lambda p: self._slider_entry(p, self.v_hyst, 0.0, 1.0, 0.01))
         self.v_skill = tk.DoubleVar()
-        row("ai_skill", lambda p: ttk.Entry(p, textvariable=self.v_skill))
+        row("ai_skill", lambda p: self._slider_entry(p, self.v_skill, 0.0, 1.0, 0.01))
         self.v_agg = tk.DoubleVar()
-        row("ai_aggression", lambda p: ttk.Entry(p, textvariable=self.v_agg))
+        row("ai_aggression", lambda p: self._slider_entry(p, self.v_agg, 0.0, 2.0, 0.01))
         self.v_sil = tk.StringVar()
         row("silhouette", lambda p: ttk.Entry(p, textvariable=self.v_sil))
         self.v_mount = tk.StringVar()
@@ -366,18 +431,50 @@ class CharEditor(tk.Tk):
             self._undo_stack.append(deep_copy(self.char_data))
             if len(self._undo_stack) > 50:
                 self._undo_stack.pop(0)
+            self._redo_stack = []
         except Exception:
             pass
+
+    def redo(self):
+        if not self._redo_stack:
+            messagebox.showinfo("Redo", "Nothing to redo.")
+            return
+        self._undo_stack.append(deep_copy(self.char_data))
+        self.char_data = deep_copy(self._redo_stack.pop())
+        self._load_fields_from_data()
+        self.preview.set_char(self.char_data)
+        self._refresh_atlas()
+        self.status_var.set("Redo")
 
     def undo(self):
         if len(self._undo_stack) <= 1:
             messagebox.showinfo("Undo", "Nothing to undo.")
             return
-        self._undo_stack.pop()  # discard current
+        popped = self._undo_stack.pop()  # discard current
+        self._redo_stack.append(popped)
         self.char_data = deep_copy(self._undo_stack[-1])
         self._load_fields_from_data()
         self.preview.set_char(self.char_data)
         self._refresh_atlas()
+
+    def screenshot_preview(self):
+        if not HAS_PIL:
+            messagebox.showerror("Pillow", "Pillow required")
+            return
+        try:
+            from PIL import ImageGrab
+            x = self.preview.winfo_rootx()
+            y = self.preview.winfo_rooty()
+            w = self.preview.winfo_width()
+            h = self.preview.winfo_height()
+            img = ImageGrab.grab(bbox=(x, y, x + w, y + h))
+        except Exception as e:
+            messagebox.showerror("Screenshot", str(e))
+            return
+        path = filedialog.asksaveasfilename(defaultextension=".png", filetypes=[("PNG", "*.png")])
+        if path:
+            img.save(path)
+            self.status_var.set(f"Screenshot saved: {os.path.basename(path)}")
 
     def new_char(self):
         self.char_data = deep_copy(DEFAULT_CHAR) if DEFAULT_CHAR else {}
@@ -402,6 +499,65 @@ class CharEditor(tk.Tk):
         self.preview.set_char(self.char_data)
         self.atlas_canvas.delete("all")
         self.status_var.set("Reset to template defaults")
+
+    def create_placeholder_atlas(self):
+        if not HAS_PIL:
+            messagebox.showerror("Pillow", "Pillow required")
+            return
+        try:
+            fw = int(self.v_fw.get()); fh = int(self.v_fh.get())
+            cols = int(self.v_cols.get())
+        except Exception:
+            fw, fh, cols = 64, 64, 8
+        n = messagebox.askinteger("Placeholder", "How many frames?", initialvalue=cols*4, minvalue=1, maxvalue=4096)
+        if not n:
+            return
+        rows = (n + cols - 1) // cols
+        from PIL import Image, ImageDraw, ImageFont
+        atlas = Image.new("RGBA", (cols*fw, rows*fh), (30, 30, 40, 255))
+        draw = ImageDraw.Draw(atlas)
+        for i in range(n):
+            c = i % cols; r = i // cols
+            x0, y0 = c*fw, r*fh
+            color = ( (i*37)%200+40, (i*73)%200+40, (i*113)%200+40, 255)
+            draw.rectangle([x0+2, y0+2, x0+fw-3, y0+fh-3], fill=color, outline=(255,255,255,180))
+            draw.text((x0+4, y0+4), str(i), fill=(255,255,255,255))
+        out = filedialog.asksaveasfilename(defaultextension=".png", filetypes=[("PNG", "*.png")], title="Save placeholder atlas")
+        if not out:
+            return
+        atlas.save(out)
+        self.atlas_path = out
+        self.v_aw.set(cols*fw); self.v_ah.set(rows*fh)
+        self.v_body.set(",".join(str(i) for i in range(min(16, n))))
+        self._collect_data()
+        self._refresh_atlas()
+        self.status_var.set(f"Placeholder atlas: {n} frames")
+
+    def slice_atlas(self):
+        if not self.atlas_path or not HAS_PIL:
+            messagebox.showinfo("Slice", "Load an atlas first.")
+            return
+        from PIL import Image
+        img = Image.open(self.atlas_path)
+        d = self._collect_data()
+        sp = d.get("sprites", {})
+        fw = sp.get("frame_width", 64); fh = sp.get("frame_height", 64)
+        cols = sp.get("columns", 8)
+        rows = sp.get("atlas_height", img.height) // fh
+        outdir = filedialog.askdirectory(title="Choose output folder for frames")
+        if not outdir:
+            return
+        cnt = 0
+        for r in range(rows):
+            for c in range(cols):
+                idx = r*cols + c
+                if c*fw + fw > img.width or r*fh + fh > img.height:
+                    continue
+                frame = img.crop((c*fw, r*fh, c*fw+fw, r*fh+fh))
+                frame.save(os.path.join(outdir, f"frame_{idx:03d}.png"))
+                cnt += 1
+        self.status_var.set(f"Sliced {cnt} frames to {outdir}")
+        messagebox.showinfo("Slice", f"Saved {cnt} frames.")
 
     def create_atlas_from_images(self):
         if not HAS_PIL:
@@ -499,6 +655,44 @@ class CharEditor(tk.Tk):
         self.v_atlas_file.set(os.path.basename(path))
         self._refresh_atlas()
 
+    def _atlas_frame_at(self, x, y):
+        fw = self._atlas_fw or 1
+        fh = self._atlas_fh or 1
+        cols = self._atlas_cols or 1
+        sx = self._atlas_sx or 1.0
+        sy = self._atlas_sy or 1.0
+        col = int(x / (fw * sx))
+        row = int(y / (fh * sy))
+        idx = row * cols + col
+        if idx < 0:
+            return None
+        return idx
+
+    def _atlas_hover(self, e):
+        idx = self._atlas_frame_at(e.x, e.y)
+        if idx is None:
+            self.atlas_canvas.delete("tooltip")
+            return
+        self.atlas_canvas.delete("tooltip")
+        self.atlas_canvas.create_text(e.x + 12, e.y + 4, text=f"#{idx}", fill="#ff0",
+                                      font=("Consolas", 9, "bold"), tags="tooltip", anchor="nw")
+
+    def _atlas_click(self, e):
+        idx = self._atlas_frame_at(e.x, e.y)
+        if idx is None:
+            return
+        # ask what to assign
+        choice = messagebox.askquestion("Assign frame", f"Assign frame {idx} to:\nYes = body, No = cancel")
+        # simple: append to body if yes
+        if choice == "yes":
+            cur = [int(t) for t in self.v_body.get().replace(";", ",").split(",") if t.strip()]
+            if idx not in cur:
+                cur.append(idx)
+            self.v_body.set(",".join(str(x) for x in cur))
+            self._collect_data()
+            self._refresh_atlas()
+            self.status_var.set(f"Frame {idx} added to body")
+
     def _refresh_atlas(self):
         self.atlas_canvas.delete("all")
         if not self.atlas_path or not HAS_PIL:
@@ -527,12 +721,69 @@ class CharEditor(tk.Tk):
         sx = nw / aw
         sy = nh / ah
         rows = ah // fh if fh else 1
+        self._atlas_sx = sx
+        self._atlas_sy = sy
+        self._atlas_fw = fw
+        self._atlas_fh = fh
+        self._atlas_cols = cols
         for c in range(cols + 1):
             x = c * fw * sx
             self.atlas_canvas.create_line(x, 0, x, rows * fh * sy, fill="#0f0", width=1)
         for r in range(rows + 1):
             y = r * fh * sy
             self.atlas_canvas.create_line(0, y, cols * fw * sx, y, fill="#0f0", width=1)
+
+    def edit_emotions(self):
+        d = self._collect_data()
+        sp = d.setdefault("sprites", {})
+        emotions = sp.setdefault("emotions", {})
+        emo_list = list(emotions.keys()) or ["normal"]
+        win = tk.Toplevel(self)
+        win.title("Emotion Frame Editor")
+        win.geometry("420x360")
+        ttk.Label(win, text="Emotion:").pack(anchor="w", padx=8, pady=4)
+        emo_var = tk.StringVar(value=emo_list[0] if emo_list else "normal")
+        cb = ttk.Combobox(win, textvariable=emo_var, values=emo_list, state="readonly")
+        cb.pack(fill=tk.X, padx=8)
+        grid = ttk.Frame(win)
+        grid.pack(padx=8, pady=8)
+        entries = []
+        for i in range(16):
+            r, c = divmod(i, 4)
+            e = ttk.Entry(grid, width=5)
+            e.grid(row=r, column=c, padx=2, pady=2)
+            entries.append(e)
+        def load():
+            frames = emotions.get(emo_var.get(), list(range(16)))
+            for i, e in enumerate(entries):
+                e.delete(0, tk.END)
+                if i < len(frames):
+                    e.insert(0, str(frames[i]))
+        def save():
+            frames = []
+            for e in entries:
+                t = e.get().strip()
+                frames.append(int(t) if t else 0)
+            emotions[emo_var.get()] = frames
+            sp["emotions"] = emotions
+            self.char_data = d
+            self._load_fields_from_data()
+            self._refresh_atlas()
+            self.status_var.set(f"Emotion '{emo_var.get()}' updated")
+        def fill_seq():
+            start = messagebox.askinteger("Fill", "Start frame index:", initialvalue=0, parent=win)
+            if start is None:
+                return
+            for i, e in enumerate(entries):
+                e.delete(0, tk.END)
+                e.insert(0, str(start + i))
+        cb.bind("<<ComboboxSelected>>", lambda e: load())
+        btns = ttk.Frame(win)
+        btns.pack(fill=tk.X, padx=8, pady=4)
+        ttk.Button(btns, text="Load", command=load).pack(side=tk.LEFT, padx=2)
+        ttk.Button(btns, text="Fill sequential", command=fill_seq).pack(side=tk.LEFT, padx=2)
+        ttk.Button(btns, text="Save", command=save).pack(side=tk.LEFT, padx=2)
+        load()
 
     def validate(self):
         d = self._collect_data()

@@ -13,9 +13,13 @@ python sdk.py
 
 ## Features
 - Edit all character JSON fields (identity, gameplay, appearance, sprites).
-- Load an atlas PNG and preview it with a frame-grid overlay.
+- Sliders + color picker for numeric/color fields; keyboard shortcuts (Ctrl+N/O/S/Z/Y/R).
+- Undo/Redo (Ctrl+Z / Ctrl+Y) and Reset to template.
+- Load an atlas PNG and preview it with a frame-grid overlay; hover shows frame index, click to assign.
+- Create atlases from images, placeholder atlases, or slice an atlas into frames.
+- Emotion frame editor with sequential fill.
 - Validate frame indices against atlas dimensions.
-- Live 3D preview of the character billboard on a kart (drag to orbit, wheel to zoom).
+- Live 3D preview of the character billboard on a kart (drag to orbit, wheel to zoom, turntable, screenshot, mount marker).
 - Export a ready-to-install mod pack under `Content/Mods/<pack>/` with manifest.
 
 ## Installing a mod
