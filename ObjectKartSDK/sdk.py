@@ -267,6 +267,7 @@ class CharEditor(tk.Tk):
         self._push_undo()
         self.atlas_path = None
         self.atlas_img = None  # PIL image
+        self._slot_images = [None] * 16
         self.atlas_tk = None
 
         self._build_ui()
@@ -299,8 +300,6 @@ class CharEditor(tk.Tk):
         ttk.Label(bar, text="Atlas:").pack(side=tk.LEFT, padx=(2, 0))
         ttk.Button(bar, text="Load", command=self.load_atlas).pack(side=tk.LEFT, padx=1)
         ttk.Button(bar, text="Create", command=self.create_atlas_from_images).pack(side=tk.LEFT, padx=1)
-        ttk.Button(bar, text="Placeholder", command=self.create_placeholder_atlas).pack(side=tk.LEFT, padx=1)
-        ttk.Button(bar, text="Slice", command=self.slice_atlas).pack(side=tk.LEFT, padx=1)
         ttk.Separator(bar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=4)
         # Actions group
         ttk.Button(bar, text="Validate", command=self.validate).pack(side=tk.LEFT, padx=1)
@@ -455,6 +454,14 @@ class CharEditor(tk.Tk):
         row(sprites, r, "pivot (x,y)", lambda p: ttk.Entry(p, textvariable=self.v_pivot))
         self.v_atlas_file = tk.StringVar()
         row(sprites, r, "atlas_file", lambda p: ttk.Entry(p, textvariable=self.v_atlas_file))
+        # atlas tools
+        tools = ttk.Frame(sprites)
+        tools.grid(row=r[0], column=0, columnspan=2, sticky="w", pady=6)
+        r[0] += 1
+        ttk.Button(tools, text="Angle Slots (16 views)", command=self.edit_angle_slots).pack(side=tk.LEFT, padx=2)
+        ttk.Button(tools, text="Create from images", command=self.create_atlas_from_images).pack(side=tk.LEFT, padx=2)
+        ttk.Button(tools, text="Placeholder", command=self.create_placeholder_atlas).pack(side=tk.LEFT, padx=2)
+        ttk.Button(tools, text="Slice", command=self.slice_atlas).pack(side=tk.LEFT, padx=2)
 
         # ---- Advanced tab ----
         adv = make_tab("Advanced")
@@ -546,6 +553,14 @@ class CharEditor(tk.Tk):
         sp["atlas_file"] = self.v_atlas_file.get().strip()
         d["emotions"] = [e.strip() for e in self.v_emotions.get().split(",") if e.strip()]
         d["default_emotion"] = self.v_defemo.get().strip()
+        # emotions reuse body frames unless customized
+        sp = d.setdefault("sprites", {})
+        body = sp.get("body", [])
+        emo_map = sp.setdefault("emotions", {})
+        for emo in d["emotions"]:
+            if emo not in emo_map:
+                emo_map[emo] = list(body)
+        sp["emotions"] = emo_map
         # rebuild color for preview
         self.char_data = d
         return d
@@ -686,6 +701,99 @@ class CharEditor(tk.Tk):
                 cnt += 1
         self.status_var.set(f"Sliced {cnt} frames to {outdir}")
         messagebox.showinfo("Slice", f"Saved {cnt} frames.")
+
+    def edit_angle_slots(self):
+        if not HAS_PIL:
+            messagebox.showerror("Pillow", "Pillow required")
+            return
+        from PIL import Image, ImageTk
+        win = tk.Toplevel(self)
+        win.title("Angle Slots (16 views)")
+        win.geometry("520x560")
+        ttk.Label(win, text="Click a slot to choose an image for that view angle.").pack(pady=4)
+        grid = ttk.Frame(win)
+        grid.pack(padx=8, pady=4)
+        slot_buttons = []
+        slot_labels = []
+        def thumb(img):
+            if img is None:
+                return None
+            try:
+                t = img.copy().convert("RGBA")
+                t.thumbnail((56, 56))
+                return ImageTk.PhotoImage(t)
+            except Exception:
+                return None
+        def refresh_slot(i):
+            btn = slot_buttons[i]
+            img = self._slot_images[i]
+            if img is not None:
+                ti = thumb(img)
+                btn.config(image=ti, text="")
+                btn.image = ti
+            else:
+                btn.config(image="", text=str(i))
+                btn.image = None
+        def pick(i):
+            path = filedialog.askopenfilename(title=f"Choose image for slot {i}",
+                                            filetypes=[("Images", "*.png;*.jpg;*.jpeg")], parent=win)
+            if not path:
+                return
+            try:
+                im = Image.open(path).convert("RGBA")
+            except Exception as e:
+                messagebox.showerror("Slot", str(e), parent=win); return
+            self._slot_images[i] = im
+            refresh_slot(i)
+        for i in range(16):
+            r, c = divmod(i, 4)
+            b = tk.Button(grid, text=str(i), width=8, height=4, command=lambda i=i: pick(i))
+            b.grid(row=r, column=c, padx=3, pady=3)
+            slot_buttons.append(b)
+            refresh_slot(i)
+        def build():
+            imgs = [im for im in self._slot_images if im is not None]
+            if len(imgs) == 0:
+                messagebox.showinfo("Slots", "No images assigned.", parent=win); return
+            # fill missing slots with first image
+            filled = [im if im is not None else imgs[0] for im in self._slot_images]
+            # normalize
+            fw = max(im.width for im in filled)
+            fh = max(im.height for im in filled)
+            norm = []
+            for im in filled:
+                canvas = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+                off = ((fw - im.width)//2, (fh - im.height)//2)
+                canvas.paste(im, off, im)
+                norm.append(canvas)
+            cols = 4
+            rows = (len(norm) + cols - 1)//cols
+            atlas = Image.new("RGBA", (cols*fw, rows*fh), (0, 0, 0, 0))
+            for i, im in enumerate(norm):
+                c = i % cols; r = i // cols
+                atlas.paste(im, (c*fw, r*fh), im)
+            out = filedialog.asksaveasfilename(defaultextension=".png", filetypes=[("PNG", "*.png")], title="Save atlas", parent=win)
+            if not out:
+                return
+            atlas.save(out)
+            self.atlas_path = out
+            self.v_aw.set(cols*fw); self.v_ah.set(rows*fh)
+            self.v_fw.set(fw); self.v_fh.set(fh)
+            self.v_cols.set(cols)
+            self.v_body.set(",".join(str(i) for i in range(len(norm))))
+            self.v_wheel_frame.set(-1)
+            self._collect_data()
+            self._refresh_atlas()
+            self.status_var.set(f"Atlas built from {len(norm)} slots")
+            messagebox.showinfo("Slots", f"Atlas saved: {out}", parent=win)
+        def clear_all():
+            self._slot_images = [None]*16
+            for i in range(16):
+                refresh_slot(i)
+        btns = ttk.Frame(win)
+        btns.pack(fill=tk.X, padx=8, pady=6)
+        ttk.Button(btns, text="Build Atlas", command=build).pack(side=tk.LEFT, padx=2)
+        ttk.Button(btns, text="Clear All", command=clear_all).pack(side=tk.LEFT, padx=2)
 
     def create_atlas_from_images(self):
         if not HAS_PIL:
@@ -842,7 +950,10 @@ class CharEditor(tk.Tk):
         self.atlas_tk = ImageTk.PhotoImage(disp)
         self.atlas_canvas.create_image(0, 0, anchor="nw", image=self.atlas_tk)
         # grid overlay
-        sp = self._collect_data().get("sprites", {})
+        try:
+            sp = self._collect_data().get("sprites", {})
+        except Exception:
+            sp = {}
         fw = sp.get("frame_width", 64)
         fh = sp.get("frame_height", 64)
         cols = sp.get("columns", 8)
