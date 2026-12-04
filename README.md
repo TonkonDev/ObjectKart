@@ -163,6 +163,14 @@ The player uses the held item with E; the HUD shows the item name and shield
 state. AI racers fire bolts at rivals ahead, boost on straights and raise
 shields when threatened.
 
+## Mod SDK
+
+`ObjectKartSDK/` contains a small tkinter tool (`sdk.py`) for creating and adjusting **character** mods:
+editing identity/gameplay/appearance/sprites, atlas preview with frame grid, angle-slot atlas builder,
+validation, and export of a ready-to-install mod pack under `Content/Mods/<pack>/`.
+
+Run: `cd ObjectKartSDK && python sdk.py` (or `Open SDK.bat`).
+
 ## Tests
 
 ```sh
