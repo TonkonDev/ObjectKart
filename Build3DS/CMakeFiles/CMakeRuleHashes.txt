@@ -1,2 +1,0 @@
-# Hashes of file build rules.
-a01e2a0dd20dfaad8382a75c8396954f Platforms/Nintendo3DS/vshader.shbin

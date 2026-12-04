@@ -1,8 +1,0 @@
-{
-	"InstallScripts" : 
-	[
-		"D:/project_source/ObjectKart/Build3DS/cmake_install.cmake",
-		"D:/project_source/ObjectKart/Build3DS/Platforms/Nintendo3DS/cmake_install.cmake"
-	],
-	"Parallel" : false
-}

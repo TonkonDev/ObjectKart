@@ -1,1 +1,0 @@
- libObjectKartEngine.a "D:/project_source/ObjectKart/third_party/SDL2/x86_64-w64-mingw32/lib/libSDL2.dll.a" -lopengl32 -lmingw32 -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32 
