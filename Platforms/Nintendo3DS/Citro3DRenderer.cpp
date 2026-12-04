@@ -183,10 +183,12 @@ bool Citro3DRenderer::init(void* nativeWindow, int width, int height)
     uTint_ = shaderInstanceGetUniformLocation(meshProgram_.vertexShader, "tint");
     uUvScale_ = shaderInstanceGetUniformLocation(meshProgram_.vertexShader, "uvScale");
     uLightParams_ = shaderInstanceGetUniformLocation(meshProgram_.vertexShader, "lightParams");
+#ifdef OK_3DS_DEBUG
     log::info("3DS mesh uniforms: mvp=" + std::to_string(uMvp_) + " model=" +
               std::to_string(uModel_) + " light=" + std::to_string(uLightDir_) +
               " tint=" + std::to_string(uTint_) + " uv=" + std::to_string(uUvScale_) +
               " params=" + std::to_string(uLightParams_));
+#endif // OK_3DS_DEBUG
 
     AttrInfo_Init(&meshAttrs_);
     AttrInfo_AddLoader(&meshAttrs_, 0, GPU_FLOAT, 3); // position
@@ -803,6 +805,7 @@ void Citro3DRenderer::endFrame()
     flushTriangles();
     flushUI();
     C3D_FrameEnd(0);
+#ifdef OK_3DS_DEBUG
     static int debugFrames = 0;
     ++debugFrames;
     if (debugFrames == 10 || debugFrames == 60 || debugFrames == 150 || debugFrames == 300) {
@@ -821,6 +824,7 @@ void Citro3DRenderer::endFrame()
                       std::to_string(stats_.triangles));
         }
     }
+#endif // OK_3DS_DEBUG
 }
 
 void Citro3DRenderer::resize(int width, int height)

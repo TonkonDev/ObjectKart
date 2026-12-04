@@ -18,6 +18,11 @@ constexpr f32 kGridLaneOffset = 2.7f;
 // bends enough that two rows would otherwise fold onto each other.
 constexpr f32 kGridMinSeparation = 3.2f;
 constexpr f32 kOffTrackSnapBeyondBarrierMeters = 3.0f;
+// Fixed simulation rate and collision multipliers (named for tuning).
+constexpr f32 kSimulationStepSeconds = 1.0f / 60.0f;
+constexpr f32 kRammingImpulseScale = 1.45f;
+constexpr f32 kBoostRammingMultiplier = 1.20f;
+constexpr f32 kDriftRammingMultiplier = 1.10f;
 } // namespace
 
 bool Race::setup(const ContentRegistry& content, const TrackDef& trackDef, const RaceConfig& config,
@@ -244,7 +249,7 @@ void Race::update(f32 frameDt, const KartInput& playerInput)
     if (state_ == RaceState::Finished) return;
 
     // Gameplay always advances at a fixed 60 Hz regardless of render rate.
-    const f32 step = 1.0f / 60.0f;
+    const f32 step = kSimulationStepSeconds;
     accumulator_ += frameDt;
     int steps = 0;
     while (accumulator_ + 1e-5f >= step && steps < 6) {
@@ -534,11 +539,11 @@ void Race::collideRacers()
                 // Ramming is stronger than a scrape: contact is how karts
                 // fight for the line. Drifting or boosting into a rival adds
                 // weight, so a mini-turbo side-swipe is a real attack.
-                f32 impulse = -along * 1.45f;
-                if (a.controller.body().boosting) impulse *= 1.20f;
-                if (b.controller.body().boosting) impulse *= 1.20f;
-                if (a.controller.body().drifting) impulse *= 1.10f;
-                if (b.controller.body().drifting) impulse *= 1.10f;
+                f32 impulse = -along * kRammingImpulseScale;
+                if (a.controller.body().boosting) impulse *= kBoostRammingMultiplier;
+                if (b.controller.body().boosting) impulse *= kBoostRammingMultiplier;
+                if (a.controller.body().drifting) impulse *= kDriftRammingMultiplier;
+                if (b.controller.body().drifting) impulse *= kDriftRammingMultiplier;
                 a.controller.body().velocity += normal * (impulse * shareA);
                 b.controller.body().velocity -= normal * (impulse * shareB);
 
