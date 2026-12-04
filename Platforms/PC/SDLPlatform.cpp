@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 
@@ -17,6 +18,11 @@
 #include <3ds.h>
 #include <3ds/services/cfgu.h>
 #endif
+
+// stb_vorbis: single-file Ogg Vorbis decoder. Compiled into this TU only so
+// the implementation is not duplicated across the engine and platform libs.
+#define STB_VORBIS_IMPLEMENTATION
+#include "third_party/stb_vorbis.c"
 
 namespace ok {
 
@@ -979,6 +985,51 @@ void SDLPlatform::mixVoices(Sint16* out, int frames)
 
 void SDLPlatform::loadSound(const std::string& id, const std::string& path)
 {
+    // Ogg Vorbis path: decode to mono s16 PCM at load time (decode-at-load),
+    // then play from RAM so pitch shifting and the existing mixer keep working.
+    // Mods ship as .ogg, so this is the canonical cross-platform format.
+    if (path.size() >= 4) {
+        std::string suffix = path.substr(path.size() - 4);
+        for (char& c : suffix) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (suffix == ".ogg") {
+            int channels = 0, sampleRate = 0;
+            short* output = nullptr;
+            const int frames = stb_vorbis_decode_filename(path.c_str(), &channels, &sampleRate, &output);
+            if (frames < 0 || !output || channels <= 0 || sampleRate <= 0) {
+                log::warn("audio: could not decode ogg '" + path + "'");
+                if (output) std::free(output);
+                return;
+            }
+            SoundBuffer sound;
+            const size_t totalFrames = static_cast<size_t>(frames);
+            if (channels == 1) {
+                sound.samples.assign(output, output + totalFrames);
+            } else {
+                // Downmix interleaved stereo (or N-ch) to mono by averaging.
+                sound.samples.resize(totalFrames);
+                for (size_t i = 0; i < totalFrames; ++i) {
+                    int sum = 0;
+                    for (int c = 0; c < channels; ++c) sum += output[i * static_cast<size_t>(channels) + static_cast<size_t>(c)];
+                    sound.samples[i] = static_cast<s16>(sum / channels);
+                }
+            }
+            std::free(output);
+            if (sound.samples.empty()) {
+                log::warn("audio: no samples decoded from '" + path + "'");
+                return;
+            }
+            const int deviceRate = audioSpec_.freq > 0 ? audioSpec_.freq : 22050;
+            sound.rateScale = sampleRate > 0 ? static_cast<f32>(sampleRate) / static_cast<f32>(deviceRate)
+                                            : 1.0f;
+            const LoudnessInfo loudness = measureLoudness(sound.samples.data(), sound.samples.size());
+            sound.gain = loudness.gain;
+            if (audioDevice_) SDL_LockAudioDevice(audioDevice_);
+            sounds_[id] = std::move(sound);
+            if (audioDevice_) SDL_UnlockAudioDevice(audioDevice_);
+            return;
+        }
+    }
+
     // Cooked PCM fast path: raw s16 mono samples with a tiny header, no WAV
     // parsing or format conversion required.
     if (path.size() >= 4 && path.compare(path.size() - 4, 4, ".pcm") == 0) {
