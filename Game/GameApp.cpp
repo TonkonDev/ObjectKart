@@ -467,6 +467,13 @@ void GameApp::updateSettings()
 
 bool GameApp::startRace()
 {
+    // On 3DS audio is loaded one sound per frame; starting a race before it
+    // finishes makes every remaining load stall the race (3-4 fps). Gate the
+    // start on audio readiness so the race only begins once loading is done.
+    if (!audioLoaded_) {
+        lastError_ = "Loading audio...";
+        return false;
+    }
     if (!contentLoaded_ || content_.tracks().empty() || content_.karts().empty() ||
         content_.characters().size() < 2) {
         lastError_ = "Not enough content to start a race.";
