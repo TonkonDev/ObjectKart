@@ -1803,7 +1803,16 @@ void GameApp::renderRace()
                                          static_cast<f32>(renderer_->height())
                                    : 1.7778f;
         auto inView = [&](const Vec3& pos, f32 radius) {
+#ifdef OK_3DS
+            // Culling math (sphere-vs-frustum with a view-matrix multiply per
+            // object) costs more on the 3DS ARM9 than drawing the handful of
+            // extra objects it would remove. Skip culling on 3DS to keep the
+            // frame rate up; PC keeps the accurate test.
+            (void)pos; (void)radius;
+            return true;
+#else
             return sphereInView(camera_, cullAspect, pos, radius);
+#endif
         };
         for (const ItemBoxState& box : race_->itemBoxes()) {
             if (!box.active) continue;
