@@ -27,11 +27,13 @@ void AudioMixSettings::applyUserVolumes(f32 master, f32 music, f32 soundEffects,
     const f32 eng = clampf(engine, 0.0f, 1.0f);
 
     bus[static_cast<int>(AudioBus::Master)] = m;
-    // Music sits under the vehicle; the engine is the foundation of the mix,
-    // so every other category is expressed relative to it.
-    bus[static_cast<int>(AudioBus::Music)] = mus * 0.62f;
-    bus[static_cast<int>(AudioBus::Engine)] = eng;
-    bus[static_cast<int>(AudioBus::Opponents)] = eng * 0.60f;
+    // Every decoded buffer is loudness-normalised to the same RMS at load, so
+    // these bus ratios *are* the balance. Keep the player engine on top, but
+    // close enough that music survives under it. Opponents are trimmed harder:
+    // four rival loops stack on the player engine and bury music a second time.
+    bus[static_cast<int>(AudioBus::Music)] = mus * 0.80f;
+    bus[static_cast<int>(AudioBus::Engine)] = eng * 0.86f;
+    bus[static_cast<int>(AudioBus::Opponents)] = eng * 0.48f;
     bus[static_cast<int>(AudioBus::Tire)] = sfx * 0.72f;
     bus[static_cast<int>(AudioBus::Sfx)] = sfx * 0.85f;
     bus[static_cast<int>(AudioBus::Items)] = sfx * 0.80f;

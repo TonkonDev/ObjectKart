@@ -60,27 +60,55 @@ std::string ghostPathForTrack(const std::string& trackId)
     return name;
 }
 
-// Recursively registers every .wav under `dir` with its file stem as the sound
-// id, so nested pack layouts (Packs/<id>/Sounds) are picked up. Directory
-// walking goes through ok::fileio::listDirectory so the same code path runs on
-// every platform (Windows/MSVC, MinGW, Linux, macOS, 3DS/ROMFS).
-void loadWavsInDir(Platform& platform, const std::string& dir, int& loaded)
+// Recursively registers every .wav (effects) and .ogg (music) under `dir` with
+// its file stem as the sound id, so nested pack layouts (Packs/<id>/Music and
+// Packs/<id>/Sounds) are picked up. Directory walking goes through
+// ok::fileio::listDirectory so the same code path runs on every platform
+// (Windows/MSVC, MinGW, Linux, macOS, 3DS/ROMFS).
+void loadAudioFilesInDir(Platform& platform, const std::string& dir, int& loaded)
 {
     const std::vector<fileio::DirEntry> entries = fileio::listDirectory(dir);
     for (const fileio::DirEntry& entry : entries) {
         const std::string full = fileio::join(dir, entry.name);
         if (entry.isDirectory) {
-            loadWavsInDir(platform, full, loaded);
-        } else if (entry.name.size() > 4 &&
-                   entry.name.compare(entry.name.size() - 4, 4, ".wav") == 0) {
-            // The generated placeholder effects are a bare 44-byte WAV header.
-            // They hold no samples, so skip them instead of warning at load.
-            if (entry.size < 200) continue;
-            platform.loadSound(entry.name.substr(0, entry.name.size() - 4), full);
-            ++loaded;
+            loadAudioFilesInDir(platform, full, loaded);
+            continue;
         }
+
+        const std::string ext = fileio::extensionOf(entry.name);
+        const bool isWav = ext == "wav" || ext == "WAV";
+        const bool isOgg = ext == "ogg" || ext == "OGG" || ext == "oga" || ext == "OGA";
+        if (!isWav && !isOgg) continue;
+
+        // Generated placeholders were bare 44-byte headers with no samples.
+        // Skip them instead of warning at load, for either format.
+        if (entry.size < 200) continue;
+
+        const std::string id = entry.name.substr(0, entry.name.size() - ext.size() - 1);
+        platform.loadSound(id, full);
+        ++loaded;
     }
 }
+
+#ifdef OK_3DS
+// Music is Ogg Vorbis. Queue it alongside the recorded SFX so the menu is
+// presented before the decoder spends time on a multi-megabyte track.
+void queueOggsInDir(const std::string& dir,
+                    std::vector<std::pair<std::string, std::string>>& out)
+{
+    for (const fileio::DirEntry& entry : fileio::listDirectory(dir)) {
+        const std::string full = fileio::join(dir, entry.name);
+        if (entry.isDirectory) {
+            queueOggsInDir(full, out);
+            continue;
+        }
+        const std::string ext = fileio::extensionOf(entry.name);
+        const bool isOgg = ext == "ogg" || ext == "OGG" || ext == "oga" || ext == "OGA";
+        if (!isOgg || entry.size < 200) continue;
+        out.emplace_back(entry.name.substr(0, entry.name.size() - ext.size() - 1), full);
+    }
+}
+#endif
 
 struct SoundAlias {
     const char* id;
@@ -931,8 +959,7 @@ void GameApp::updateCamera(f32 dt, bool snap)
         if (!characterVisuals_[i]) continue;
         const Racer& racer = racers[i];
         const KartBody& racerBody = racer.controller.body();
-        characterVisuals_[i]->update(dt, racerBody.position, racerBody.yaw, camera_.eye,
-                                     racerBody.steerVisual);
+        characterVisuals_[i]->update(racerBody.position, racerBody.yaw, camera_.eye);
     }
 }
 
@@ -1359,8 +1386,8 @@ void GameApp::loadAudio()
     // (Packs/<id>/Sounds), and a fixed-depth scan silently missed every one of
     // them, which left drift, brake and item cues with no sample behind the id.
     int loaded = 0;
-    loadWavsInDir(*platform_, platform_->contentRoot(), loaded);
-    log::info("audio: " + std::to_string(loaded) + " wav file(s) loaded");
+    loadAudioFilesInDir(*platform_, platform_->contentRoot(), loaded);
+    log::info("audio: " + std::to_string(loaded) + " audio file(s) loaded");
 
     // The kart recording set keeps the sound designer's file names. Register
     // the semantic ids the game asks for on top of them, so gameplay never
@@ -1392,6 +1419,7 @@ void GameApp::queueAudioFor3DS()
         const std::string path = fileio::join(dir, alias.file);
         if (fileio::exists(path)) pendingAudio_.emplace_back(alias.id, path);
     }
+    queueOggsInDir(platform_->contentRoot(), pendingAudio_);
     log::info("audio: queued " + std::to_string(pendingAudio_.size()) +
               " sound(s) for frame-by-frame loading");
 #endif
@@ -1488,8 +1516,7 @@ void GameApp::updateResults(f32 dt)
                     pos = replayPosition_;
                     yaw = replayYaw_;
                 }
-                characterVisuals_[i]->update(dt > 0.0f ? dt : (1.0f / 60.0f), pos, yaw,
-                                             camera_.eye, racers[i].controller.body().steerVisual);
+                characterVisuals_[i]->update(pos, yaw, camera_.eye);
             }
         }
         updateCharacterEmotions();
@@ -1749,19 +1776,16 @@ void GameApp::renderRace()
         itemMaterial.tint = Color(1, 1, 1, 1);
         const f32 time = race_->raceTime();
         const std::vector<Racer>& racers = race_->racers();
-        const Mat4 viewProj = camera_.view * camera_.projection;
-        const Track& track = race_->track();
-        const std::vector<BarrierSegment>& barrierSegments = track.barrierSegments();
+        // Radius-aware frustum test (see sphereInView). The previous test
+        // projected only the kart's ground point and kept it solely inside a
+        // +/-1.05 NDC box, so a kart or character popped out the moment that
+        // point left the screen or crossed the near plane.
+        const f32 cullAspect = renderer_->height() > 0
+                                   ? static_cast<f32>(renderer_->width()) /
+                                         static_cast<f32>(renderer_->height())
+                                   : 1.7778f;
         auto inView = [&](const Vec3& pos, f32 radius) {
-            (void)radius;
-            const Vec3 ndc = viewProj.transformPoint(pos);
-            if (ndc.z < -1.05f || ndc.z > 1.05f) return false;
-            if (ndc.x < -1.05f || ndc.x > 1.05f) return false;
-            if (ndc.y < -1.05f || ndc.y > 1.05f) return false;
-            // Frustum culling only: the previous barrier-segment occlusion
-            // test was too aggressive and hid objects that were still visible.
-            (void)barrierSegments;
-            return true;
+            return sphereInView(camera_, cullAspect, pos, radius);
         };
         for (const ItemBoxState& box : race_->itemBoxes()) {
             if (!box.active) continue;
@@ -1847,8 +1871,7 @@ void GameApp::renderRace()
             if (!inView(ghostBody.position, 2.0f)) { /* skip */ } else {
             ghostVisual_->render(*renderer_, ghostBody);
             if (ghostCharacter_) {
-                ghostCharacter_->update(1.0f / 60.0f, ghostBody.position, ghostBody.yaw, camera_.eye,
-                                        0.0f);
+                ghostCharacter_->update(ghostBody.position, ghostBody.yaw, camera_.eye);
                 ghostCharacter_->render(*renderer_);
             }
             }

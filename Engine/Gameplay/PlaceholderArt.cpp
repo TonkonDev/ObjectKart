@@ -339,21 +339,6 @@ void drawFaceLayer(Canvas& canvas, int ox, int oy, int fw, int fh, int direction
     }
 }
 
-void drawWheelLayer(Canvas& canvas, int ox, int oy, int fw, int fh, const CharacterDef& def)
-{
-    const f32 cx = static_cast<f32>(ox) + fw * 0.5f;
-    const f32 cy = static_cast<f32>(oy) + fh * 0.78f;
-    const f32 rx = fw * 0.30f;
-    const f32 ry = fh * 0.13f;
-    const Color rim = shade(def.color, 0.35f);
-    const Color hub = shade(def.color, 1.35f);
-    canvas.ring(cx, cy, rx, ry, fw * 0.045f, rim);
-    canvas.fillEllipse(cx, cy, fw * 0.055f, fh * 0.045f, hub);
-    canvas.thickLine(cx, cy, cx - rx * 0.8f, cy - ry * 0.55f, fw * 0.03f, rim);
-    canvas.thickLine(cx, cy, cx + rx * 0.8f, cy - ry * 0.55f, fw * 0.03f, rim);
-    canvas.thickLine(cx, cy, cx, cy + ry * 0.9f, fw * 0.03f, rim);
-}
-
 } // namespace
 
 bool generatePlaceholderAtlas(const CharacterDef& def, const SpriteSheet& sheet, AtlasImage& out,
@@ -410,13 +395,6 @@ bool generatePlaceholderAtlas(const CharacterDef& def, const SpriteSheet& sheet,
                           sheet.frameWidth, sheet.frameHeight, direction, directions,
                           emotion.first, def);
         }
-    }
-
-    if (sheet.isValidFrame(sheet.wheelFrame)) {
-        const int col = sheet.wheelFrame % sheet.columns;
-        const int row = sheet.wheelFrame / sheet.columns;
-        drawWheelLayer(canvas, col * sheet.frameWidth, row * sheet.frameHeight, sheet.frameWidth,
-                       sheet.frameHeight, def);
     }
 
     return true;

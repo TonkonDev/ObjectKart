@@ -38,7 +38,14 @@ verification or tuning, `[ ]` not started.
 ## Milestone 2 – Content and feel
 
 - [x] AI personalities distinct; checkpoint grid fix removed the extra-lap weaving outlier
-- [~] Wheel spin/steer appearance confirmed by a human driver
+- [x] Steering wheel is painted into the character art; no separate animated
+      wheel layer is exported or drawn
+- [x] Character sprite height is resolution-independent via per-cell
+      `frame_scale`, with pivots remapped for scaled frames
+- [x] Radius-aware sphere-vs-frustum culling in renderRace; nothing pops at the
+      screen edge
+- [x] Character mount is a tweak on top of the kart's seat point, so characters
+      sit in the kart instead of hovering above it
 - [x] Gamepad support with L1/L2 item and R1/R2 drift
 - [x] Free Battle character/difficulty/track selection
 - [ ] Item icons and models from content (`icon`/`model` fields are parsed but
@@ -59,7 +66,11 @@ verification or tuning, `[ ]` not started.
 - [x] Frustum + occlusion culling (track barriers) in renderRace
 - [x] 2D sprite (billboard) depth write so sprites are not overdrawn by
       later sprites/particles that are logically behind them
-- [ ] Music playback and remaining SFX assets (fields reserved in JSON)
+- [x] Ogg Vorbis music support: vendored `stb_vorbis`, `.ogg`/`.oga` decoding in
+      `SDLPlatform::loadSound`, content scanner registers music by file stem,
+      real `race_theme.ogg` installed (32 kHz, ~92 s)
+- [~] Music playback and remaining SFX assets: race theme plays; menu/results
+      themes and most SFX are still silent placeholders or absent
 - [ ] Controller remapping UI driven by `input.json`
 - [ ] Grand Prix and Story modes (deferred; Free Battle is the current mode)
 
@@ -94,6 +105,8 @@ verification or tuning, `[ ]` not started.
 - [x] Device-aware UI glyph hints (`Debug`/`Restart`) so 3DS menus show A/B/X/Y
 - [~] Reduce first-seconds FPS stalls: removed load-time audio resampling and
       added mixer-side `rateScale`; remaining `SDL_LoadWAV` read cost unresolved
+- [x] 3DS queues Ogg music alongside deferred SFX so the race theme is decoded
+      after the menu is presented
 - [~] Verify billboard/sprite V orientation on 3DS
 - [ ] Remove/guard debug framebuffer dumps and diagnostic logs; clean
       `Build3DS/analysis`, `Build3DS/azahar-test`, `Build3DS/video-check`

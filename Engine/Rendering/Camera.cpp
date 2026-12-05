@@ -28,4 +28,21 @@ void Camera::rebuild(f32 aspect)
     setPerspective(fovY, aspect, nearZ, farZ);
 }
 
+bool sphereInView(const Camera& camera, f32 aspect, const Vec3& center, f32 radius)
+{
+    const Vec3 viewPos = camera.view.transformPoint(center);
+    const f32 depth = -viewPos.z; // the view matrix looks down -z
+    if (depth + radius < 0.0f) return false;        // fully behind the eye
+    if (depth - radius > camera.farZ) return false; // past the far plane
+
+    // Nearer than near+radius the sphere may straddle the near plane, so the
+    // lateral extent is clamped wider instead of dropping the object.
+    const f32 extent = depth < camera.nearZ + radius ? camera.nearZ + radius : depth;
+    const f32 tanHalfFovY = std::tan(camera.fovY * 0.5f);
+    const f32 tanHalfFovX = tanHalfFovY * (aspect > 0.0f ? aspect : 1.0f);
+    if (std::fabs(viewPos.x) - radius > extent * tanHalfFovX) return false;
+    if (std::fabs(viewPos.y) - radius > extent * tanHalfFovY) return false;
+    return true;
+}
+
 } // namespace ok

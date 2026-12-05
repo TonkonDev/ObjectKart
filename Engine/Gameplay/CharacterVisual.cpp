@@ -99,8 +99,7 @@ void CharacterVisual::resolveEmotion()
     }
 }
 
-void CharacterVisual::update(f32 dt, const Vec3& kartPosition, f32 kartYaw, const Vec3& cameraEye,
-                             f32 steering)
+void CharacterVisual::update(const Vec3& kartPosition, f32 kartYaw, const Vec3& cameraEye)
 {
     if (!def_) return;
 
@@ -112,9 +111,6 @@ void CharacterVisual::update(f32 dt, const Vec3& kartPosition, f32 kartYaw, cons
     const f32 angle = relativeViewAngle(forward_, right_, toViewer);
     direction_ = selectViewDirection(angle, direction_, def_->angularHysteresis,
                                      static_cast<int>(sheet_.body.size()));
-
-    steerSmooth_ = lerpf(steerSmooth_, clampf(steering, -1.0f, 1.0f),
-                         clampf(dt * 11.0f, 0.0f, 1.0f));
 }
 
 void CharacterVisual::render(Renderer& renderer) const
@@ -122,34 +118,27 @@ void CharacterVisual::render(Renderer& renderer) const
     if (!def_ || atlas_ == kInvalidTexture) return;
     if (direction_ < 0 || static_cast<size_t>(direction_) >= sheet_.body.size()) return;
 
-    const f32 frameAspect = sheet_.frameHeight > 0
-                                ? static_cast<f32>(sheet_.frameWidth) /
-                                      static_cast<f32>(sheet_.frameHeight)
-                                : 1.0f;
     const f32 height = def_->worldHeight;
-    const f32 width = height * frameAspect;
 
     {
-        const Rect bodyRect = sheet_.frameRect(sheet_.body[static_cast<size_t>(direction_)]);
-        renderer.drawBillboard(atlas_, anchor_, width, height, sheet_.pivot, bodyRect,
+        const int frame = sheet_.body[static_cast<size_t>(direction_)];
+        const Vec2 size = frameDrawSize(sheet_, frame, height);
+        const Vec2 pivot = framePivot(sheet_, frame, sheet_.pivot);
+        const Rect bodyRect = sheet_.frameRect(frame);
+        renderer.drawBillboard(atlas_, anchor_, size.x, size.y, pivot, bodyRect,
                                Color(1.0f, 1.0f, 1.0f, 1.0f), 0.0f, false);
     }
 
     if (const std::vector<int>* frames = emotionFrames(resolvedEmotion_)) {
-        const Rect faceRect = sheet_.frameRect((*frames)[static_cast<size_t>(direction_)]);
+        const int frame = (*frames)[static_cast<size_t>(direction_)];
+        const Vec2 size = frameDrawSize(sheet_, frame, height);
+        const Vec2 pivot = framePivot(sheet_, frame, sheet_.pivot);
+        const Rect faceRect = sheet_.frameRect(frame);
         // Emotion layer shares the anchor so the drawings line up exactly.
-        renderer.drawBillboard(atlas_, anchor_, width, height, sheet_.pivot, faceRect,
+        renderer.drawBillboard(atlas_, anchor_, size.x, size.y, pivot, faceRect,
                                Color(1.0f, 1.0f, 1.0f, 1.0f), 0.0f, false);
     }
 
-    if (sheet_.isValidFrame(sheet_.wheelFrame)) {
-        const Rect wheelRect = sheet_.frameRect(sheet_.wheelFrame);
-        const f32 wheelSize = height * def_->wheelScale;
-        const Vec3 wheelAnchor = anchor_ + Vec3(0.0f, def_->wheelOffsetY, 0.0f);
-        renderer.drawBillboard(atlas_, wheelAnchor, wheelSize, wheelSize, Vec2(0.5f, 0.5f),
-                               wheelRect, Color(1.0f, 1.0f, 1.0f, 1.0f),
-                               -steerSmooth_ * def_->wheelRotationScale, false);
-    }
 }
 
 } // namespace ok

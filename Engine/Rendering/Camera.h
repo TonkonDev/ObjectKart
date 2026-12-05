@@ -27,4 +27,10 @@ struct Camera {
     void rebuild(f32 aspect);
 };
 
+// Conservative sphere-vs-frustum test used to skip drawing. A sphere counts as
+// visible when any part of it can be inside the view, so a large kart or
+// billboard whose origin slips off screen (or right in front of the camera)
+// stays drawn instead of popping out while it is still on screen.
+bool sphereInView(const Camera& camera, f32 aspect, const Vec3& center, f32 radius);
+
 } // namespace ok

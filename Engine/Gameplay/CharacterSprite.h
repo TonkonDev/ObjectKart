@@ -21,6 +21,18 @@ struct SpriteLayout {
 // Never hardcodes one atlas size: every value comes from the definition.
 SpriteLayout resolveSpriteLayout(const CharacterDef& def);
 
+// Billboard size in metres for one frame. It depends only on the authored
+// world height, the frame's pixel aspect and the sheet's per-frame scale, never
+// on the frame's pixel resolution: a direction authored at 125 px draws the
+// same size as one authored at 2000 px.
+Vec2 frameDrawSize(const SpriteSheet& sheet, int frameIndex, f32 worldHeight);
+
+// Pivot in cell space for a frame drawn with a per-frame scale. The pivot is
+// authored against the source image, which sits bottom-centred inside a cell
+// that is `frameScale` times larger; without this adjustment the anchor would
+// drift by (scale - 1) x the authored offset.
+Vec2 framePivot(const SpriteSheet& sheet, int frameIndex, const Vec2& imagePivot);
+
 // Angle between the kart's forward axis and the direction to the viewer,
 // measured around +Y. 0 means the viewer is in front of the character.
 f32 relativeViewAngle(const Vec3& kartForward, const Vec3& kartRight, const Vec3& toViewer);

@@ -56,6 +56,8 @@ def write_json(path, data):
 
 
 def character_entry(number, silhouette, color, frame, height, kart, skill, aggression):
+    # Six painted rows (body + five emotions) plus one spare row in the shipped
+    # placeholder atlases; the engine treats the spare row as unused.
     atlas_rows = 7
     directions = 16
     return {
@@ -68,12 +70,11 @@ def character_entry(number, silhouette, color, frame, height, kart, skill, aggre
         "emotions": EMOTIONS,
         "color": color,
         "height": height,
-        "mount": [0.0, 0.62, 0.12],
+        "mount": [0.0, 0.0, 0.12],
         "view_hysteresis": 0.55,
         "ai_skill": skill,
         "ai_aggression": aggression,
         "silhouette": silhouette,
-        "steering_wheel": {"offset_y": 0.16, "scale": 0.52, "rotation_scale": 0.55},
         "sprites": {
             "atlas_width": frame * directions,
             "atlas_height": frame * atlas_rows,
@@ -84,7 +85,6 @@ def character_entry(number, silhouette, color, frame, height, kart, skill, aggre
             "emotions": {name: list(range(directions + index * directions,
                                           directions * 2 + index * directions))
                          for index, name in enumerate(EMOTIONS)},
-            "wheel": directions * 6,
             "pivot": [0.5, 0.95],
         },
     }
@@ -162,18 +162,21 @@ def main():
                    "item_pickup.wav", "item_use.wav", "collision.wav", "wall_hit.wav",
                    "landing.wav", "menu_move.wav", "menu_confirm.wav", "countdown.wav",
                    "go.wav", "lap.wav", "finish.wav"]
-    music_names = ["menu_theme.wav", "race_theme.wav", "results_theme.wav"]
+    # Music is Ogg Vorbis; effects stay WAV. Do not synthesise placeholder Ogg
+    # files here: a 44-byte header is not a valid Vorbis stream, and the loader
+    # skips undersized files anyway. Packs drop real .ogg music into this folder.
+    music_names = ["menu_theme.ogg", "race_theme.ogg", "results_theme.ogg"]
     import struct
     wav_header = (b"RIFF" + struct.pack("<I", 36) + b"WAVE" +
                   b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, 22050, 22050 * 2, 2, 16) +
                   b"data" + struct.pack("<I", 0))
-    for folder, names in (("Sounds", sound_names), ("Music", music_names)):
-        os.makedirs(os.path.join(ROOT, folder), exist_ok=True)
-        for name in names:
-            path = os.path.join(ROOT, folder, name)
-            if not os.path.exists(path):
-                with open(path, "wb") as handle:
-                    handle.write(wav_header)
+    os.makedirs(os.path.join(ROOT, "Sounds"), exist_ok=True)
+    for name in sound_names:
+        path = os.path.join(ROOT, "Sounds", name)
+        if not os.path.exists(path):
+            with open(path, "wb") as handle:
+                handle.write(wav_header)
+    os.makedirs(os.path.join(ROOT, "Music"), exist_ok=True)
 
     manifest["sounds"] = "Sounds"
     manifest["music"] = "Music"

@@ -29,9 +29,22 @@ struct SpriteSheet {
 
     std::vector<int> body;                              // 8 frame indices
     std::map<std::string, std::vector<int>> emotions;   // emotion -> 8 indices
-    int wheelFrame = -1;
 
     Vec2 pivot = Vec2(0.5f, 0.95f);
+
+    // Optional per-cell draw scale, index-aligned with the frame grid. Source
+    // art authored at a lower pixel resolution is packed at its native size
+    // into a larger cell, so without this a direction would be drawn at a size
+    // proportional to its pixel resolution instead of the authored height.
+    // 1.0 (or a missing entry) means no change, so old sheets are unaffected.
+    std::vector<f32> frameScale;
+
+    f32 frameScaleAt(int index) const
+    {
+        if (index < 0 || static_cast<size_t>(index) >= frameScale.size()) return 1.0f;
+        const f32 scale = frameScale[static_cast<size_t>(index)];
+        return scale > 0.0f ? scale : 1.0f;
+    }
 
     bool hasAtlas() const
     {
@@ -55,12 +68,12 @@ struct CharacterDef {
 
     Color color = Color(0.9f, 0.4f, 0.3f);
     f32 worldHeight = 1.15f;             // world units, per character
-    Vec3 mountOffset = Vec3(0.0f, 0.55f, 0.1f);
+    // Tweak applied on top of the kart's seat point (KartDef::characterMount),
+    // not a second seat height: the sprite's pivot sits on the seat. Raise y
+    // only for art whose pivot is not its seat contact (it would float).
+    Vec3 mountOffset = Vec3(0.0f, 0.0f, 0.1f);
     Vec2 pivot = Vec2(0.5f, 0.95f);
     f32 angularHysteresis = 0.55f;       // in 45-degree sector units
-    f32 wheelOffsetY = 0.16f;            // meters above the mount point
-    f32 wheelScale = 0.55f;              // relative to the character height
-    f32 wheelRotationScale = 0.55f;      // radians per unit of steering
     f32 aiSkill = 1.0f;                  // AI top speed / acceleration multiplier
     f32 aiAggression = 1.0f;             // AI steering multiplier
 

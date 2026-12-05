@@ -47,13 +47,11 @@ SpriteLayout resolveSpriteLayout(const CharacterDef& def)
     }
     if (emotions.size() > 5) emotions.resize(5);
 
-    if (sheet.rows <= 0) sheet.rows = 1 + static_cast<int>(emotions.size()) + 1;
+    if (sheet.rows <= 0) sheet.rows = 1 + static_cast<int>(emotions.size());
     if (sheet.rows < 1) sheet.rows = 1;
     if (sheet.atlasWidth <= 0) sheet.atlasWidth = sheet.columns * sheet.frameWidth;
     if (sheet.atlasHeight <= 0) sheet.atlasHeight = sheet.rows * sheet.frameHeight;
     if (sheet.frameWidth > 0) sheet.rows = sheet.atlasHeight / sheet.frameHeight;
-
-    const int totalCells = sheet.columns * sheet.rows;
 
     if (!validDirectionCount(sheet.body.size())) {
         layout.warning = "character body frame count is not an even view count; using defaults";
@@ -93,18 +91,33 @@ SpriteLayout resolveSpriteLayout(const CharacterDef& def)
         sheet.emotions["normal"] = frames;
     }
 
-    if (sheet.wheelFrame < 0 || sheet.wheelFrame >= totalCells) {
-        const int preferredRow = 1 + static_cast<int>(emotions.size());
-        sheet.wheelFrame = preferredRow * sheet.columns;
-        if (sheet.wheelFrame >= totalCells) sheet.wheelFrame = totalCells - 1;
-    }
-
+    // No steering wheel layer: the wheel is painted into the character art and
+    // stays static with it, so a sheet is only body rows plus emotion rows.
     if (sheet.pivot.x <= 0.0f && sheet.pivot.y <= 0.0f) sheet.pivot = Vec2(0.5f, 0.95f);
 
     layout.sheet = sheet;
     layout.describedByContent = def.sprite.hasAtlas();
     layout.needsPlaceholder = def.atlasFile.empty();
     return layout;
+}
+
+Vec2 frameDrawSize(const SpriteSheet& sheet, int frameIndex, f32 worldHeight)
+{
+    const f32 aspect = sheet.frameHeight > 0
+                           ? static_cast<f32>(sheet.frameWidth) / static_cast<f32>(sheet.frameHeight)
+                           : 1.0f;
+    // Per-frame scale compensates for source art authored at a different pixel
+    // resolution than the sheet's frame.
+    const f32 height = worldHeight * sheet.frameScaleAt(frameIndex);
+    return Vec2(height * aspect, height);
+}
+
+Vec2 framePivot(const SpriteSheet& sheet, int frameIndex, const Vec2& imagePivot)
+{
+    const f32 scale = sheet.frameScaleAt(frameIndex);
+    if (std::fabs(scale - 1.0f) < 1e-4f) return imagePivot;
+    // The image occupies the bottom-centre 1/scale of the cell.
+    return Vec2(0.5f + (imagePivot.x - 0.5f) / scale, 1.0f - (1.0f - imagePivot.y) / scale);
 }
 
 f32 relativeViewAngle(const Vec3& kartForward, const Vec3& kartRight, const Vec3& toViewer)

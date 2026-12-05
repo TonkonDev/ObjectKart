@@ -18,6 +18,12 @@
 * Use: `--screenshot` PNG output for automated visual checks
 * License: public domain / MIT (dual, see header)
 
+## stb_vorbis.c
+
+* Location: `third_party/stb_vorbis.c` (v1.22)
+* Use: Ogg Vorbis music decoding on PC and 3DS
+* License: public domain (see header and licence notes at the end of the file)
+
 ## Standard library / toolchain
 
 The project uses only the C++17 standard library otherwise. The reference build

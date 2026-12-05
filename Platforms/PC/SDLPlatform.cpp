@@ -3,6 +3,7 @@
 #include "Core/FileIO.h"
 #include "Core/Json.h"
 #include "Audio/AudioMath.h"
+#include "OggDecoder.h"
 #include "Core/Log.h"
 #include "Math/Math.h"
 
@@ -979,50 +980,80 @@ void SDLPlatform::mixVoices(Sint16* out, int frames)
 
 void SDLPlatform::loadSound(const std::string& id, const std::string& path)
 {
-    SDL_AudioSpec spec;
-    Uint8* buffer = nullptr;
-    Uint32 length = 0;
-    if (!SDL_LoadWAV(path.c_str(), &spec, &buffer, &length) || !buffer || length == 0) {
-        log::warn("audio: could not load '" + path + "': " + SDL_GetError());
-        if (buffer) SDL_FreeWAV(buffer);
-        return;
+    SoundBuffer sound;
+    int sourceRate = 0;
+
+    std::string ext = fileio::extensionOf(path);
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+
+    if (ext == "ogg" || ext == "oga") {
+        // Music ships as Ogg Vorbis. Decode through stb_vorbis into mono s16 at
+        // the file's own rate; the mixer's rateScale handles device conversion.
+        std::vector<unsigned char> encoded;
+        if (!fileio::readBinary(path, encoded) || encoded.empty()) {
+            log::warn("audio: could not read '" + path + "'");
+            return;
+        }
+        OggAudio ogg;
+        std::string error;
+        if (!decodeOggMemory(encoded.data(), static_cast<int>(encoded.size()), ogg, error)) {
+            log::warn("audio: could not decode '" + path + "': " + error);
+            return;
+        }
+        sound.samples = std::move(ogg.samples);
+        sourceRate = ogg.sampleRate;
+        log::info("audio: decoded Ogg '" + id + "' (" +
+                  std::to_string(sound.samples.size()) + " samples @ " +
+                  std::to_string(sourceRate) + " Hz)");
+    } else {
+        SDL_AudioSpec spec;
+        Uint8* buffer = nullptr;
+        Uint32 length = 0;
+        if (!SDL_LoadWAV(path.c_str(), &spec, &buffer, &length) || !buffer || length == 0) {
+            log::warn("audio: could not load '" + path + "': " + SDL_GetError());
+            if (buffer) SDL_FreeWAV(buffer);
+            return;
+        }
+
+        // Decode to mono s16 at the file's own rate. Resampling here used to
+        // cost ~0.9 s per engine loop on the 3DS, which stalled the first
+        // seconds of every race; the mixer interpolates at playback time.
+        SDL_AudioCVT cvt;
+        const int conversion = SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq,
+                                                 AUDIO_S16SYS, 1, spec.freq);
+        if (conversion < 0) {
+            log::warn("audio: unsupported sample format in '" + path + "'");
+        } else if (conversion == 0) {
+            const Sint16* begin = reinterpret_cast<const Sint16*>(buffer);
+            sound.samples.assign(begin, begin + length / sizeof(Sint16));
+        } else {
+            cvt.len = static_cast<int>(length);
+            cvt.buf = static_cast<Uint8*>(
+                SDL_malloc(static_cast<size_t>(cvt.len) * static_cast<size_t>(cvt.len_mult)));
+            if (cvt.buf) {
+                std::memcpy(cvt.buf, buffer, length);
+                if (SDL_ConvertAudio(&cvt) == 0) {
+                    const Sint16* begin = reinterpret_cast<const Sint16*>(cvt.buf);
+                    sound.samples.assign(begin,
+                                         begin + cvt.len_cvt / static_cast<int>(sizeof(Sint16)));
+                }
+                SDL_free(cvt.buf);
+            }
+        }
+        SDL_FreeWAV(buffer);
+        sourceRate = spec.freq;
     }
 
-    // Decode to mono s16 at the file's own rate. Resampling here used to cost
-    // ~0.9 s per engine loop on the 3DS, which stalled the first seconds of
-    // every race; the mixer interpolates at playback time instead, so all that
-    // is needed now is a channel/format conversion.
-    SoundBuffer sound;
-    SDL_AudioCVT cvt;
-    const int conversion = SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq,
-                                             AUDIO_S16SYS, 1, spec.freq);
-    if (conversion < 0) {
-        log::warn("audio: unsupported sample format in '" + path + "'");
-    } else if (conversion == 0) {
-        const Sint16* begin = reinterpret_cast<const Sint16*>(buffer);
-        sound.samples.assign(begin, begin + length / sizeof(Sint16));
-    } else {
-        cvt.len = static_cast<int>(length);
-        cvt.buf = static_cast<Uint8*>(
-            SDL_malloc(static_cast<size_t>(cvt.len) * static_cast<size_t>(cvt.len_mult)));
-        if (cvt.buf) {
-            std::memcpy(cvt.buf, buffer, length);
-            if (SDL_ConvertAudio(&cvt) == 0) {
-                const Sint16* begin = reinterpret_cast<const Sint16*>(cvt.buf);
-                sound.samples.assign(begin, begin + cvt.len_cvt / static_cast<int>(sizeof(Sint16)));
-            }
-            SDL_free(cvt.buf);
-        }
-    }
-    SDL_FreeWAV(buffer);
     if (sound.samples.empty()) {
         log::warn("audio: no samples decoded from '" + path + "'");
         return;
     }
 
     const int deviceRate = audioSpec_.freq > 0 ? audioSpec_.freq : 22050;
-    sound.rateScale = spec.freq > 0 ? static_cast<f32>(spec.freq) / static_cast<f32>(deviceRate)
-                                    : 1.0f;
+    sound.rateScale = sourceRate > 0 ? static_cast<f32>(sourceRate) / static_cast<f32>(deviceRate)
+                                     : 1.0f;
 
     // Perceived-loudness matching happens once here, not every frame. After
     // this, a volume of 0.5 means the same thing for a tyre scream and for an

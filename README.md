@@ -21,7 +21,7 @@ generated placeholder sprites instead of crashing.
 | Item boxes, bolt / boost / shield | Working |
 | HUD, minimap, menus, pause, results | Working |
 | Nintendo 3DS backend (Citro3D) | Builds to `.3dsx`; boots and renders menus and full 3D races in Azahar, hardware untested |
-| Audio (engine/mixer/settings) | Partial: music and remaining cues not started |
+| Audio (engine/mixer/settings) | Race theme music works (Ogg Vorbis); other themes/cues still placeholders |
 | Real art assets, save data | Not started |
 
 ## Build
@@ -83,6 +83,9 @@ Build/ObjectKart.exe --validate-content
 Build/ObjectKart.exe --headless-race
 Build/ObjectKart.exe --smoke-test
 Build/ObjectKart.exe --screenshot frame.png 240
+Build/ObjectKart.exe --determinism-check
+Build/ObjectKart.exe --perf-report
+Build/ObjectKart.exe --race-debug
 ```
 
 `--screenshot` renders the race for N frames, writes a PNG and prints camera /
@@ -140,14 +143,46 @@ Content/
     Karts/<id>/<id>.json       # physics, collision, wheel anchors, colours
     Tracks/<id>/<id>.json      # centreline, width, laps, colours
     Items/<id>/<id>.json       # behaviour: projectile | boost | shield
-    Sounds/*.wav              # sound effect placeholders
-    Music/*.wav               # music placeholders
+    Sounds/*.wav              # sound effects (WAV)
+    Music/*.ogg               # music themes (Ogg Vorbis)
 ```
+
+Music is **Ogg Vorbis** and effects are **WAV**. Drop themes into
+`Content/Packs/<id>/Music/` named after the id `playMusic()` asks for (for
+example `race_theme.ogg`); the loader registers them by file stem. Ogg decoding
+uses the vendored public-domain `stb_vorbis.c` on both PC and 3DS, at the file's
+native rate with mixer-side rate conversion.
+
+The kart's `character_mount` is its seat point. A character's optional `mount`
+is a small tweak applied on top of it (default `[0, 0, 0.1]`), and the sprite's
+pivot is placed there, so characters sit in the kart instead of hovering above
+the seat; raise it only for art whose pivot is not its seat contact.
+
+The steering wheel is painted into the character art: there is no separate
+animated wheel layer, and the sprite sheet is one body row plus one row per
+emotion. `ObjectKartSDK/` exports `"wheel"`-less sheets with `"wheel"` omitted
+entirely.
 
 The manifest lists which character, kart, track and item files belong to the
 pack. `Tools/generate_placeholder_content.py` regenerates the placeholder pack.
 `ObjectKartContentValidator` (also run by `ctest`) checks that the content loads
 without errors.
+
+## Character sprites
+
+A character sheet is 16 view directions x 4 emotions (Normal, Happy, Surprised,
+Angry, Scared — five emotion rows), with frames packed back to back so a
+character with only Normal art costs one row. Frames take the size of the largest
+source image and each sprite is bottom-centred in its frame, so the feet stay on
+one line.
+
+Source art may be authored at different pixel sizes (for example 2000 px and 125 px
+in the same sheet). The engine never resamples the art; instead the pack records a
+per-cell `sprites.frame_scale` entry and the engine multiplies the billboard by it,
+so every direction is drawn at the authored `height` rather than a size
+proportional to its pixel resolution. The pivot is remapped for scaled frames, so
+the feet stay on the ground point. Export warns when any sprite is smaller than
+the frame.
 
 ## Item system
 
@@ -163,13 +198,20 @@ The player uses the held item with E; the HUD shows the item name and shield
 state. AI racers fire bolts at rivals ahead, boost on straights and raise
 shields when threatened.
 
-## Mod SDK
+## Character Sprite SDK
 
-`ObjectKartSDK/` contains a small tkinter tool (`sdk.py`) for creating and adjusting **character** mods:
-editing identity/gameplay/appearance/sprites, atlas preview with frame grid, angle-slot atlas builder,
-validation, and export of a ready-to-install mod pack under `Content/Mods/<pack>/`.
+`ObjectKartSDK/` is a standalone C++/SDL2/Dear ImGui editor for **characters**:
+16 viewing directions x 5 emotions imported as 64 independent images. It covers
+the radial direction selector, individual and bulk import, pivot/alignment
+editing, a 3D billboard preview, validation, the character's AI personality
+(`ai_skill` / `ai_aggression`, the same fields and ranges the engine reads), and
+export of a game-ready pack (one sprite sheet plus a manifest, installed into
+`Content/Packs` from the editor) that the game's content loader reads directly,
+and that `ok::CharacterSpriteSet` (`ObjectKartSDK/runtime`) can load too. Kart physics, tracks, items
+and audio remain outside the SDK.
 
-Run: `cd ObjectKartSDK && python sdk.py` (or `Open SDK.bat`).
+Build and usage: see `ObjectKartSDK/README.md`. Run with `ObjectKartSDK/Open SDK.bat`
+after building (or in the editor, `ObjectKartSDK/Build/CharacterSDK.exe`).
 
 ## Tests
 
@@ -181,7 +223,7 @@ cd Build && ctest --output-on-failure
 The suite covers math, JSON, content parsing/fallbacks, track queries, kart
 physics (including drift hop, air time, landing, direction lock and
 counter-steer cancellation), race completion, difficulty scaling, and item
-pickup/use. Current result: 464 checks, 0 failures; 3/3 CTest targets pass.
+pickup/use. Current result: 500 checks, 0 failures; 3/3 CTest targets pass.
 
 ## Known limitations
 
@@ -192,8 +234,6 @@ pickup/use. Current result: 464 checks, 0 failures; 3/3 CTest targets pass.
 * 3D sprite/billboard texture V orientation has not been verified on 3DS.
 * Debug framebuffer dumps and diagnostic logs remain in the 3DS renderer; see
   `NINTENDO3DS_PORT_STATUS.md` for the cleanup list.
-* Azahar needs a `dspfirm.cdc` file in `sdmc:/3ds/` for audio; without it the game
-  still runs silently. Azahar accepts an empty dummy file for this.
 * The 3DS renderer uses Citro3D. Meshes are transformed and lit by a PICA200
   vertex shader; billboards and UI still use the CPU projection path.
 * All art and audio are placeholders. Character atlases are generated if PNGs
@@ -202,4 +242,5 @@ pickup/use. Current result: 464 checks, 0 failures; 3/3 CTest targets pass.
   use, mistake model, rubber-band) but still being tuned: the field spreads
   about 6 s over a 3-lap race and one personality can still weave slightly.
 * No runtime settings file, controller remapping UI, or save data.
-* Wheel appearance during steering/spin has not been confirmed by a human driver.
+* Placeholder character atlases reserve one spare sheet row that is never
+  painted; it is harmless but wastes a little texture space.

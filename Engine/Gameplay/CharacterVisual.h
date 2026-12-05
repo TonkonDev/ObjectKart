@@ -9,7 +9,7 @@
 namespace ok {
 
 // Builds the sprite atlas (real PNG or generated placeholder) and renders the
-// layered billboard: body -> emotion -> steering wheel.
+// layered billboard: body -> emotion. The steering wheel is part of the art.
 class CharacterVisual {
 public:
     bool init(Renderer& renderer, const CharacterDef& def, const Vec3& mountPoint,
@@ -19,8 +19,7 @@ public:
     void setEmotion(const std::string& emotion);
     const std::string& emotion() const { return requestedEmotion_; }
 
-    void update(f32 dt, const Vec3& kartPosition, f32 kartYaw, const Vec3& cameraEye,
-                f32 steering);
+    void update(const Vec3& kartPosition, f32 kartYaw, const Vec3& cameraEye);
     void render(Renderer& renderer) const;
 
     int direction() const { return direction_; }
@@ -38,7 +37,6 @@ private:
     Vec3 anchor_;
     Vec3 forward_ = Vec3(0, 0, 1);
     Vec3 right_ = Vec3(1, 0, 0);
-    f32 steerSmooth_ = 0.0f;
     int direction_ = -1;
     bool placeholder_ = true;
     std::string requestedEmotion_ = "normal";

@@ -14,6 +14,7 @@
 #include "Gameplay/Track.h"
 #include "Math/Math.h"
 #include "Platform/Platform.h"
+#include "Rendering/Camera.h"
 #include "Rendering/MeshBuilder.h"
 
 #include <cmath>
@@ -143,6 +144,23 @@ void testMath(Context& ctx)
 
     const Mat4 projection = perspective(deg2rad(60.0f), 16.0f / 9.0f, 0.1f, 100.0f);
     OK_CHECK(ctx, projection.m[11] == -1.0f);
+
+    // Frustum culling keeps objects whose sphere still touches the view: a
+    // kart whose origin drifts off screen or right up to the camera must not
+    // pop, while things behind the eye or past the far plane are dropped.
+    Camera camera;
+    camera.lookAt(Vec3(0, 0, -10), Vec3(0, 0, 0));
+    camera.setPerspective(deg2rad(60.0f), 16.0f / 9.0f, 0.2f, 500.0f);
+    const f32 aspect = 16.0f / 9.0f;
+    OK_CHECK(ctx, sphereInView(camera, aspect, Vec3(0, 0, 0), 1.0f));
+    OK_CHECK(ctx, sphereInView(camera, aspect, Vec3(10.9f, 0, 0), 1.0f));  // radius rescue
+    OK_CHECK(ctx, !sphereInView(camera, aspect, Vec3(10.9f, 0, 0), 0.0f));
+    OK_CHECK(ctx, sphereInView(camera, aspect, Vec3(0, 0, -9.5f), 1.0f));  // near plane
+    OK_CHECK(ctx, sphereInView(camera, aspect, Vec3(0, 0, -10.5f), 1.0f)); // origin behind the eye
+    OK_CHECK(ctx, sphereInView(camera, aspect, Vec3(0, 0, -11.0f), 2.0f));
+    OK_CHECK(ctx, !sphereInView(camera, aspect, Vec3(0, 0, -20.0f), 1.0f));
+    OK_CHECK(ctx, !sphereInView(camera, aspect, Vec3(200, 0, 0), 1.0f));
+    OK_CHECK(ctx, !sphereInView(camera, aspect, Vec3(0, 0, 600.0f), 1.0f)); // past the far plane
 }
 
 void testContent(Context& ctx, const std::string& contentRoot)
@@ -171,8 +189,13 @@ void testContent(Context& ctx, const std::string& contentRoot)
         OK_CHECK(ctx, character.sprite.hasAtlas());
         OK_CHECK(ctx, character.sprite.body.size() == 16);
         OK_CHECK(ctx, character.sprite.columns == 16);
-        OK_CHECK(ctx, character.sprite.isValidFrame(character.sprite.wheelFrame));
         OK_CHECK(ctx, content.findKart(character.kartId) != nullptr);
+        // The kart's character_mount is the seat; a character mount is only a
+        // tweak on top of it, so nobody hovers above the kart.
+        if (const KartDef* kart = content.findKart(character.kartId)) {
+            OK_CHECK(ctx, character.mountOffset.y <= 0.05f);
+            OK_CHECK(ctx, kart->characterMount.y + character.mountOffset.y >= 0.0f);
+        }
         for (size_t j = i + 1; j < content.characters().size(); ++j) {
             OK_CHECK(ctx, character.id != content.characters()[j].id);
         }
@@ -210,7 +233,6 @@ void testSprites(Context& ctx)
     def.sprite.body = {0, 1, 2, 3, 4, 5, 6, 7};
     def.sprite.emotions["normal"] = {8, 9, 10, 11, 12, 13, 14, 15};
     def.sprite.emotions["happy"] = {16, 17, 18, 19, 20, 21, 22, 23};
-    def.sprite.wheelFrame = 48;
 
     SpriteLayout layout = resolveSpriteLayout(def);
     OK_CHECK(ctx, layout.sheet.hasAtlas());
@@ -232,9 +254,39 @@ void testSprites(Context& ctx)
     large.sprite.frameHeight = 80;
     large.sprite.rows = 7;
     const SpriteLayout largeLayout = resolveSpriteLayout(large);
-    const Rect largeWheel = largeLayout.sheet.frameRect(large.sprite.wheelFrame);
-    OK_CHECK_NEAR(ctx, largeWheel.x, 0.0f, 0.0001f);
-    OK_CHECK_NEAR(ctx, largeWheel.y, 6.0f * 80.0f / 560.0f, 0.0001f);
+    // Frame 8 is the first frame of the first emotion row (8 columns).
+    const Rect largeEmotion = largeLayout.sheet.frameRect(8);
+    OK_CHECK_NEAR(ctx, largeEmotion.x, 0.0f, 0.0001f);
+    OK_CHECK_NEAR(ctx, largeEmotion.y, 80.0f / 560.0f, 0.0001f);
+
+    // Drawn size follows the authored height and the frame's per-cell scale,
+    // never the source image's pixel resolution: a direction authored at 125 px
+    // must render the same world size as one authored at 2000 px.
+    OK_CHECK_NEAR(ctx, frameDrawSize(def.sprite, 0, 1.2f).x, 1.2f, 0.0001f);
+    OK_CHECK_NEAR(ctx, frameDrawSize(def.sprite, 0, 1.2f).y, 1.2f, 0.0001f);
+    CharacterDef mixedRes = def;
+    mixedRes.sprite.frameScale.assign(
+        static_cast<size_t>(mixedRes.sprite.columns * mixedRes.sprite.rows), 1.0f);
+    mixedRes.sprite.frameScale[9] = 16.0f;
+    const SpriteLayout mixedLayout = resolveSpriteLayout(mixedRes);
+    OK_CHECK_NEAR(ctx, frameDrawSize(mixedLayout.sheet, 8, 1.2f).y, 1.2f, 0.0001f);
+    OK_CHECK_NEAR(ctx, frameDrawSize(mixedLayout.sheet, 9, 1.2f).y, 19.2f, 0.001f);
+    OK_CHECK_NEAR(ctx, frameDrawSize(mixedLayout.sheet, 9, 1.2f).x, 19.2f, 0.001f);
+    // Missing and zero entries stay neutral instead of collapsing the sprite.
+    OK_CHECK_NEAR(ctx, def.sprite.frameScaleAt(3), 1.0f, 0.0001f);
+    OK_CHECK_NEAR(ctx, def.sprite.frameScaleAt(9999), 1.0f, 0.0001f);
+    mixedRes.sprite.frameScale[9] = 0.0f;
+    OK_CHECK_NEAR(ctx, mixedRes.sprite.frameScaleAt(9), 1.0f, 0.0001f);
+
+    // The pivot is authored against the image, so a scaled cell must remap it;
+    // otherwise the character floats or sinks by (scale - 1) x its offset.
+    OK_CHECK_NEAR(ctx, framePivot(mixedLayout.sheet, 9, Vec2(0.5f, 1.0f)).y, 1.0f, 0.0001f);
+    OK_CHECK_NEAR(ctx, framePivot(mixedLayout.sheet, 9, Vec2(0.5f, 0.95f)).y,
+                  1.0f - 0.05f / 16.0f, 0.0001f);
+    OK_CHECK_NEAR(ctx, framePivot(mixedLayout.sheet, 9, Vec2(0.5f, 0.95f)).x, 0.5f, 0.0001f);
+    OK_CHECK_NEAR(ctx, framePivot(mixedLayout.sheet, 9, Vec2(0.4f, 0.5f)).x,
+                  0.5f - 0.1f / 16.0f, 0.0001f);
+    OK_CHECK_NEAR(ctx, framePivot(mixedLayout.sheet, 8, Vec2(0.4f, 0.9f)).x, 0.4f, 0.0001f);
 
     // Defaults when content omits metadata.
     CharacterDef defaults;
@@ -242,6 +294,9 @@ void testSprites(Context& ctx)
     defaults.emotions = {"normal", "happy", "surprised", "angry", "scared"};
     const SpriteLayout defaultLayout = resolveSpriteLayout(defaults);
     OK_CHECK(ctx, defaultLayout.needsPlaceholder);
+    // Body row plus one row per emotion; the wheel lives inside the art, so no
+    // extra sheet row is reserved for it.
+    OK_CHECK(ctx, defaultLayout.sheet.rows == 1 + 5);
     OK_CHECK(ctx, defaultLayout.sheet.frameWidth == 64);
     OK_CHECK(ctx, defaultLayout.sheet.columns == kDefaultDirectionCount);
     OK_CHECK(ctx, defaultLayout.sheet.body.size() == kDefaultDirectionCount);
@@ -272,7 +327,7 @@ void testSprites(Context& ctx)
     OK_CHECK(ctx, selectViewDirection(-0.40f, 15, 0.55f) == 15);
     OK_CHECK(ctx, selectViewDirection(0.65f, 0, 0.55f, 8) == 1);
 
-    // Placeholder atlas: eight distinct body directions, emotion layers, wheel.
+    // Placeholder atlas: distinct body directions plus emotion layers.
     AtlasImage atlas;
     std::string error;
     OK_CHECK(ctx, generatePlaceholderAtlas(large, largeLayout.sheet, atlas, error));
@@ -300,9 +355,10 @@ void testSprites(Context& ctx)
     // Corner of the first tile must stay transparent.
     OK_CHECK(ctx, atlas.pixels[3] == 0);
 
-    const u32 wheelTile = hashPixels(atlas.pixels, atlas.width, atlas.height, 0, 6 * 80, 80, 80);
+    // The last emotion row is painted; nothing else is generated past it.
+    const u32 lastEmotion = hashPixels(atlas.pixels, atlas.width, atlas.height, 0, 5 * 80, 80, 80);
     const u32 emptyTile = hashPixels(atlas.pixels, atlas.width, atlas.height, 0, 0, 1, 1);
-    OK_CHECK(ctx, wheelTile != emptyTile);
+    OK_CHECK(ctx, lastEmotion != emptyTile);
 }
 
 void testMeshBuilder(Context& ctx)
@@ -824,7 +880,7 @@ void testInvalidContent(Context& ctx)
     const std::string characterA = R"({"schema":1,"id":"test.character.same","display_name":"A",
         "kart":"test.kart.base","sprites":{"atlas_width":512,"atlas_height":448,"frame_width":64,
         "frame_height":64,"columns":8,"body":[0,1,2,3,4,5,6,7],"emotions":{"normal":[8,9,10,11,12,13,14,15]},
-        "wheel":48}})";
+        "frame_scale":[1,16,1,1,1,1,1,1],"wheel":48}})";
     const std::string characterB = R"({"schema":1,"id":"test.character.same","display_name":"B",
         "kart":"test.kart.base"})";
     const std::string kart = R"({"schema":1,"id":"test.kart.base","display_name":"K",
@@ -856,6 +912,13 @@ void testInvalidContent(Context& ctx)
         OK_CHECK(ctx, content.characters().size() == 1);
         OK_CHECK(ctx, !content.karts().empty());
         OK_CHECK(ctx, !content.tracks().empty());
+        if (!content.characters().empty()) {
+            const SpriteSheet& sheet = content.characters()[0].sprite;
+            OK_CHECK(ctx, sheet.frameScale.size() == 8);
+            OK_CHECK_NEAR(ctx, sheet.frameScaleAt(1), 16.0f, 0.0001f);
+            OK_CHECK_NEAR(ctx, sheet.frameScaleAt(0), 1.0f, 0.0001f);
+            OK_CHECK_NEAR(ctx, sheet.frameScaleAt(40), 1.0f, 0.0001f);
+        }
     }
 
     // Invalid JSON in a content file is reported with the file path.
@@ -944,6 +1007,9 @@ void testAudio(Context& ctx, const std::string& contentRoot)
         mix.applyUserVolumes(1.0f, 1.0f, 1.0f, 1.0f);
         OK_CHECK(ctx, mix.gain(AudioBus::Engine) > mix.gain(AudioBus::Opponents));
         OK_CHECK(ctx, mix.gain(AudioBus::Music) < mix.gain(AudioBus::Engine));
+        // Engine must stay on top, but music has to remain in the same
+        // ballpark or the four opponent engine loops bury it completely.
+        OK_CHECK(ctx, mix.gain(AudioBus::Music) > mix.gain(AudioBus::Engine) * 0.85f);
         mix.applyUserVolumes(2.0f, -1.0f, 0.5f, 0.0f);
         OK_CHECK(ctx, mix.gain(AudioBus::Master) == 1.0f);
         OK_CHECK(ctx, mix.gain(AudioBus::Music) == 0.0f);

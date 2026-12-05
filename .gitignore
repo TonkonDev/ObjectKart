@@ -15,6 +15,9 @@ out/
 *.vsidx
 *.wsuo
 
+# Character SDK build output
+ObjectKartSDK/Build/
+
 # Local tooling junk
 -o
 test16.*

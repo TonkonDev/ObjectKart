@@ -300,6 +300,22 @@ was reverted. **The remaining `SDL_LoadWAV` read cost is still a known issue**;
 loading remains staggered one sound per frame in `main_3ds.cpp` via
 `game->updateAudioLoading()`.
 
+### 4.1 Ogg Vorbis music
+
+Music ships as Ogg Vorbis instead of WAV. `Platforms/PC/OggDecoder.cpp` uses the
+vendored public-domain `stb_vorbis.c` (v1.22) to decode `.ogg`/`.oga` into mono
+s16 at the file's own rate; `SDLPlatform::loadSound()` branches on extension and
+both formats share the `rateScale` and loudness-normalisation path. The race
+theme is a real 32 kHz / ~92 s track in
+`Content/Packs/BFATR/Music/race_theme.ogg`; menu and results themes are no longer
+shipped as empty WAV placeholders.
+
+On 3DS, `GameApp::queueAudioFor3DS()` now adds every `.ogg` in the content tree
+to the deferred load queue alongside the recorded SFX, so the decoder does not
+run until the menu has been presented. ROMFS therefore carries the Ogg track
+and `playMusic("race_theme")` finds it once loading completes. The Ogg decoder
+is compiled into both targets through `Platforms/Nintendo3DS/CMakeLists.txt`.
+
 ---
 
 ## 5. Temporary debug code still in the tree

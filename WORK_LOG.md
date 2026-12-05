@@ -1,5 +1,30 @@
 # Work log
 
+## 2026-12-05
+
+### Culling, resolution-independent sprite scale, seat anchoring, wheel removal
+
+* Culling: replaced the point-in-NDC test in `renderRace` with a radius-aware
+  sphere-vs-frustum test (`Camera::sphereInView`); karts, characters, item boxes
+  and projectiles now use radii 2.0 / 2.0 / 1.5 / 1.0 m and no longer pop out
+  at the screen edge. Removed stale `viewProj`/`track`/`barrierSegments` locals.
+* Resolution-independent sprite scale: the SDK writes a per-cell `sprites.frame_scale`
+  entry and the engine multiplies the billboard by it (`CharacterSprite::frameDrawSize`),
+  so directions authored at different pixel sizes still draw at the authored
+  `height`; pivots are remapped for scaled cells. Export warns when a sprite is
+  smaller than its frame.
+* Seat anchoring: `CharacterDef::mountOffset` defaults to `(0, 0, 0.1)` and all
+  eight placeholder racers have `mount` y = 0, so the sprite pivot lands on the
+  kart's `character_mount` seat point instead of floating ~1 m above it. Added a
+  content test guard.
+* Steering wheel removed: the wheel is painted into the art, so the animated
+  wheel overlay layer, `CharacterDef::wheelOffsetY/Scale/RotationScale`,
+  `SpriteSheet::wheelFrame/wheelDeclared`, the `steering_wheel` JSON block and
+  the `"wheel"` index are all gone; the placeholder atlas is one body row plus
+  one row per emotion. The SDK no longer writes `"wheel": -1`.
+* Docs rewritten (README, ARCHITECTURE, SDK README, TASKS) to match; engine
+  suite 500 checks / 0 failures, SDK suite 500 checks / 0 failures, validator OK.
+
 ## 2026-12-02
 
 ### Directional drift (Mario Kart style)
@@ -345,3 +370,49 @@
   Verified HUD text reads correctly on PC; 3DS build still clean.
 * Cleaned build thrash (`Build/`, `Build3DS/`, `out/`, `.vs/`, stray outputs).
 * CTest 3/3 pass; PC smoke test 180 frames; 3DS build clean.
+
+## 2026-12-05 — Ogg Vorbis music (race theme)
+
+* Music now ships as Ogg Vorbis; SFX stay WAV. Installed the user-supplied
+  `race_theme.ogg` (32 kHz, ~92 s) in `Content/Packs/BFATR/Music` and removed the
+  three empty 44-byte music WAV placeholders.
+* Vendored public-domain `stb_vorbis.c` v1.22 in `third_party`. Added
+  `Platforms/PC/{OggDecoder.h,OggDecoder.cpp}`: `decodeOggMemory()` decodes a
+  full Vorbis stream in chunks, downmixes to mono s16 at the native rate and
+  reports decode errors. Uses `fileio::readBinary` + `open_memory` rather than
+  stdio, so ROMFS on 3DS works the same way.
+* `SDLPlatform::loadSound()` branches on extension: `.ogg`/`.oga` use the new
+  decoder, everything else keeps the `SDL_LoadWAV` path. Both feed the same
+  `rateScale` + loudness-normalisation code. Added an info log with Ogg sample
+  count and rate.
+* `GameApp::loadAudio()` scanner now registers `.wav` and `.ogg` by file stem;
+  `race_theme.ogg` becomes the `race_theme` id used by `playMusic()`. On 3DS,
+  `queueAudioFor3DS()` also queues all Oggs into the deferred one-per-frame load
+  list, so the decoder runs after the menu is visible.
+* Added `OggDecoder.cpp` to the 3DS CMake source list and `third_party` to its
+  includes. `Tools/generate_placeholder_content.py` now names music placeholders
+  `.ogg` and no longer writes invalid 44-byte Ogg files.
+* Verified: standalone decode of the real OGG gives 2,936,041 mono samples at
+  32 kHz; waveform stats (peak 26342, RMS 4925, mean adjacent delta 1027,
+  ZCR 0.088) match tonal music rather than white noise. Game startup log shows
+  `decoded Ogg 'race_theme'`. PC CTest 3/3; fresh 3DS configure + build clean.
+* Context: an earlier Ogg attempt (`525e6a5`) was reverted together with the
+  cooked-`.pcm` experiment because audio played as noise. This pass does not
+  use `.pcm` and decodes via a separate, verified path; a listening check is
+  still recommended before shipping.
+
+### Engine/music balance
+
+* Diagnosed "engine overpowers music": not a decoder problem. Every buffer is
+  loudness-normalised to RMS 0.16 at load, so the bus ratios decide the balance.
+  Defaults gave music bus `0.70*0.62=0.434` vs engine bus `0.85`, i.e. engine
+  ~2x music (+5.8 dB), before four opponent engine loops (up to another 0.408
+  RMS) were added on top.
+* Rebalanced `Engine/Audio/AudioMix.cpp`: music `mus*0.80` (was 0.62), engine
+  `eng*0.86` (was 1.0), opponents `eng*0.48` (was 0.60). At defaults the
+  engine:music ratio drops from ~1.96:1 to ~1.3:1, and engine+opponents from
+  ~2.9x music to ~1.9x.
+* Added a regression check in `Tests/TestSuites.cpp` that music stays within
+  85% of the engine gain at equal user volumes, so the gap cannot silently
+  widen again.
+* PC CTest 3/3; 3DS build clean.

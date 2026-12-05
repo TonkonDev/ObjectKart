@@ -75,13 +75,19 @@ colours. `MeshBuilder` generates procedural geometry (track, karts,
 scenery, item boxes, projectiles) into a single vertex/index buffer per logical
 object to keep draw calls low.
 
-Characters are billboarded sprites with eight view directions and emotion
+Characters are billboarded sprites with sixteen view directions and emotion
 layers. `CharacterVisual` uploads the atlas from PNG when available, otherwise
-`PlaceholderArt` generates one. Alpha-blended characters are drawn far-to-near.
+`PlaceholderArt` generates one. The steering wheel is painted into the art, so
+there is no separate animated wheel layer; a sheet is one body row plus one row
+per emotion, and an optional per-cell `frame_scale` keeps directions authored
+at different pixel sizes at the same in-world height. A character's `mount` is
+a small offset on top of the kart's `character_mount` seat point, so the sprite
+pivot lands on the seat. Alpha-blended characters are drawn far-to-near.
 
 The PC renderer writes depth for billboard batches (alpha-tested cutouts) so
-sprites are occluded correctly, and renderRace applies frustum + barrier-based
-occlusion culling to karts, characters, item boxes and projectiles.
+sprites are occluded correctly, and renderRace culls karts, characters, item
+boxes and projectiles with a radius-aware sphere-vs-frustum test
+(`sphereInView`) so nothing pops out at the screen edge.
 
 ## Kart physics
 
@@ -155,12 +161,20 @@ Audio is split into a backend-independent director and a platform sink so the
   playback: stereo 22050 Hz, loudness normalisation at load (RMS 0.16, peak
   0.82), 6 loop voices + 10 one-shots, per-sample smoothing, loop crossfades,
   soft clip, no per-frame allocations.
+* **Music is Ogg Vorbis, effects are WAV.** `loadSound()` branches on file
+  extension: `.ogg`/`.oga` are decoded in `Platforms/PC/OggDecoder.cpp` with
+  public-domain `stb_vorbis`, WAVs go through `SDL_LoadWAV`. Both paths produce
+  mono s16 at the file's native rate; `SoundBuffer::rateScale` moves device-rate
+  conversion into the mixer. `GameApp` registers every `.wav` and `.ogg` in the
+  content tree by file stem, so `Packs/bfatr/Music/race_theme.ogg` becomes the
+  `race_theme` id used by `playMusic()`.
 * Perceived loudness is matched at load so gameplay volumes are comparable
   across files; opponent engines use a 4-voice pool with closest-first
   selection, distance falloff, equal-power pan and a global voice budget. The
   player engine is never ducked.
 * Procedural skid/drift/brake cues were removed; one continuous tyre loop covers
-  drift, brake scrub and spin-out. Music and most SFX are still placeholders.
+  drift, brake scrub and spin-out. The race theme is a real recorded Ogg track;
+  menu/results themes and most SFX are still silent placeholders or absent.
 * Settings expose four persisted volumes (master, music, engine, UI) and 11 rows.
 
 ## Content pipeline

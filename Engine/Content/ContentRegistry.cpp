@@ -15,6 +15,10 @@ namespace ok {
 
 namespace {
 
+// Sanity bounds for per-frame draw scales read from content.
+constexpr f32 kMinFrameScale = 0.01f;
+constexpr f32 kMaxFrameScale = 64.0f;
+
 bool parseColor(const Json& json, Color& out)
 {
     if (!json.isArray() || json.size() < 3) return false;
@@ -316,13 +320,6 @@ bool ContentRegistry::loadCharacter(const std::string& path, const std::string& 
     def.aiSkill = clampf(json.getNumber("ai_skill", def.aiSkill), 0.75f, 1.05f);
     def.aiAggression = clampf(json.getNumber("ai_aggression", def.aiAggression), 0.7f, 1.3f);
 
-    const Json& wheel = json["steering_wheel"];
-    if (wheel.isObject()) {
-        def.wheelOffsetY = wheel.getNumber("offset_y", def.wheelOffsetY);
-        def.wheelScale = maxf(0.05f, wheel.getNumber("scale", def.wheelScale));
-        def.wheelRotationScale = wheel.getNumber("rotation_scale", def.wheelRotationScale);
-    }
-
     const Json& sprites = json["sprites"];
     if (sprites.isObject()) {
         def.sprite.atlasWidth = sprites.getInt("atlas_width", def.sprite.atlasWidth);
@@ -334,11 +331,20 @@ bool ContentRegistry::loadCharacter(const std::string& path, const std::string& 
             def.sprite.rows = def.sprite.atlasHeight / def.sprite.frameHeight;
         }
         parseIntArray(sprites["body"], def.sprite.body);
-        def.sprite.wheelFrame = sprites.getInt("wheel", -1);
 
         const Json& pivot = sprites["pivot"];
         if (pivot.isArray() && pivot.size() >= 2) {
             def.sprite.pivot = Vec2(pivot.at(0).asNumber(0.5f), pivot.at(1).asNumber(0.95f));
+        }
+        // Per-cell draw scale: keeps frames authored at a lower pixel resolution
+        // the same world size as the rest of the sheet.
+        const Json& frameScale = sprites["frame_scale"];
+        if (frameScale.isArray()) {
+            def.sprite.frameScale.clear();
+            for (size_t i = 0; i < frameScale.size(); ++i) {
+                def.sprite.frameScale.push_back(
+                    clampf(frameScale.at(i).asNumber(1.0f), kMinFrameScale, kMaxFrameScale));
+            }
         }
         def.atlasFile = sprites.getString("atlas_file", "");
         if (!def.atlasFile.empty()) {
