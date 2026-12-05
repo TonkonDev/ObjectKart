@@ -71,7 +71,7 @@ struct CharacterDef {
     // Tweak applied on top of the kart's seat point (KartDef::characterMount),
     // not a second seat height: the sprite's pivot sits on the seat. Raise y
     // only for art whose pivot is not its seat contact (it would float).
-    Vec3 mountOffset = Vec3(0.0f, 0.0f, 0.1f);
+    Vec3 mountOffset = Vec3(0.0f, 0.1f, 0.1f);
     Vec2 pivot = Vec2(0.5f, 0.95f);
     f32 angularHysteresis = 0.55f;       // in 45-degree sector units
     f32 aiSkill = 1.0f;                  // AI top speed / acceleration multiplier

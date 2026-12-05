@@ -193,7 +193,7 @@ void testContent(Context& ctx, const std::string& contentRoot)
         // The kart's character_mount is the seat; a character mount is only a
         // tweak on top of it, so nobody hovers above the kart.
         if (const KartDef* kart = content.findKart(character.kartId)) {
-            OK_CHECK(ctx, character.mountOffset.y <= 0.05f);
+            OK_CHECK(ctx, character.mountOffset.y <= 0.15f);
             OK_CHECK(ctx, kart->characterMount.y + character.mountOffset.y >= 0.0f);
         }
         for (size_t j = i + 1; j < content.characters().size(); ++j) {

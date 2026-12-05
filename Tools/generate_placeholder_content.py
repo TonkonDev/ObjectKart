@@ -70,7 +70,7 @@ def character_entry(number, silhouette, color, frame, height, kart, skill, aggre
         "emotions": EMOTIONS,
         "color": color,
         "height": height,
-        "mount": [0.0, 0.0, 0.12],
+        "mount": [0.0, 0.1, 0.12],
         "view_hysteresis": 0.55,
         "ai_skill": skill,
         "ai_aggression": aggression,

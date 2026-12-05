@@ -20,7 +20,7 @@
   "height": 1.02,
   "mount": [
     0.0,
-    0.0,
+    0.1,
     0.12
   ],
   "view_hysteresis": 0.55,
