@@ -20,6 +20,7 @@ void Camera::setPerspective(f32 fovYRadians, f32 aspect, f32 nearZ_, f32 farZ_)
     nearZ = nearZ_;
     farZ = farZ_;
     projection = perspective(fovY, aspect, nearZ, farZ);
+    tanHalfFovY = std::tan(fovY * 0.5f);
 }
 
 void Camera::rebuild(f32 aspect)
@@ -38,7 +39,8 @@ bool sphereInView(const Camera& camera, f32 aspect, const Vec3& center, f32 radi
     // Nearer than near+radius the sphere may straddle the near plane, so the
     // lateral extent is clamped wider instead of dropping the object.
     const f32 extent = depth < camera.nearZ + radius ? camera.nearZ + radius : depth;
-    const f32 tanHalfFovY = std::tan(camera.fovY * 0.5f);
+    const f32 tanHalfFovY = camera.tanHalfFovY > 0.0f ? camera.tanHalfFovY
+                                                      : std::tan(camera.fovY * 0.5f);
     const f32 tanHalfFovX = tanHalfFovY * (aspect > 0.0f ? aspect : 1.0f);
     if (std::fabs(viewPos.x) - radius > extent * tanHalfFovX) return false;
     if (std::fabs(viewPos.y) - radius > extent * tanHalfFovY) return false;

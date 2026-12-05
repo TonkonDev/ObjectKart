@@ -19,6 +19,11 @@ struct Camera {
     f32 nearZ = 0.25f;
     f32 farZ = 400.0f;
 
+    // Cached tangent of half the vertical FOV, used by sphereInView. Computed
+    // once in setPerspective() so the per-object cull test avoids a tan() call
+    // on platforms without hardware floating point (e.g. 3DS ARM9).
+    f32 tanHalfFovY = 0.0f;
+
     Mat4 view;
     Mat4 projection;
 
