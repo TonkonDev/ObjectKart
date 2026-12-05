@@ -1,5 +1,25 @@
 # Work log
 
+## 2026-12-05 (continued) — 3DS Ogg skip, audio gating, sprite occlusion, culling skip
+
+* 3DS 0-fps hang: `updateAudioLoading()` now skips `.ogg` files on 3DS (`#ifdef OK_3DS`),
+  so the 92 s `race_theme.ogg` is no longer decoded by `stb_vorbis` on the ARM9 main thread.
+  Music is silent on 3DS; WAV SFX still load. PC path unchanged.
+* Race start is gated on `audioLoaded_` (`GameApp::startRace()` returns false while loading),
+  so a race can no longer begin mid-load and stall on every remaining WAV (400-500 ms each).
+  On PC `audioLoaded_` is always true after init, so no behaviour change there.
+* Cached `Camera::tanHalfFovY` (computed once in `setPerspective`) so `sphereInView` no longer
+  calls `std::tan` per object on the 3DS ARM9 (software float).
+* Sprite occlusion on 3DS: raised `CharacterDef::mountOffset` y default from 0.0 to 0.1 and
+  all eight BFATR `mount` y values to 0.1, so character billboards clear the kart mesh
+  instead of being depth-occluded (only the eyes showed). Generator and test bound (0.05 -> 0.15)
+  updated. Tests still 500/0.
+* Per-object frustum culling (`sphereInView`) is now skipped on 3DS (`inView` returns true),
+  because the per-object view-matrix multiply costs more on the ARM9 than drawing the few
+  extra objects. PC keeps the radius-aware sphere test.
+* Committed as `76850aa`, `d80123e`, `f5c6774`, `a9b1229`, `1e44781` and pushed to `main`.
+
+
 ## 2026-12-05
 
 ### Culling, resolution-independent sprite scale, seat anchoring, wheel removal

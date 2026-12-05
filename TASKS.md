@@ -105,6 +105,11 @@ verification or tuning, `[ ]` not started.
 - [x] Device-aware UI glyph hints (`Debug`/`Restart`) so 3DS menus show A/B/X/Y
 - [~] Reduce first-seconds FPS stalls: removed load-time audio resampling and
       added mixer-side `rateScale`; remaining `SDL_LoadWAV` read cost unresolved
+- [x] 3DS Ogg music decode no longer blocks the main loop (music skipped on 3DS);
+      race start gated on `audioLoaded_`
+- [x] 3DS character billboards no longer depth-occluded (mount raised to 0.1)
+- [~] 3DS in-game FPS still low during an 8-racer race; per-object culling disabled
+      and `tan(fovY/2)` cached to reduce ARM9 cost
 - [x] 3DS queues Ogg music alongside deferred SFX so the race theme is decoded
       after the menu is presented
 - [~] Verify billboard/sprite V orientation on 3DS

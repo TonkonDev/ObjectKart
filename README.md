@@ -230,8 +230,16 @@ pickup/use. Current result: 500 checks, 0 failures; 3/3 CTest targets pass.
 * The 3DS build was tested in the Azahar emulator (menu, full 3D race render,
   audio and input), but not on physical hardware.
 * On 3DS, `SDL_LoadWAV` still stalls the first seconds of play (roughly 400–500 ms
-  on the worst early frames) even after removing load-time resampling.
+  on the worst early frames) even after removing load-time resampling. Race start is
+  gated on audio readiness so a race cannot begin mid-load.
+* Music (Ogg Vorbis) is disabled on 3DS: decoding the 92 s race theme in one frame
+  blocked the main loop and dropped the frame rate to 0. Re-enabling needs an
+  incremental/streaming decoder. PC plays the race theme normally.
+* In-game frame rate on 3DS is still low during an 8-racer race; per-object
+  frustum culling is disabled there to save ARM9 cycles, and `tan(fovY/2)` is cached.
 * 3D sprite/billboard texture V orientation has not been verified on 3DS.
+* Character billboards were depth-occluded on 3DS (only the eyes showed); fixed by
+  raising the character mount slightly so sprites clear the kart mesh.
 * Debug framebuffer dumps and diagnostic logs remain in the 3DS renderer; see
   `NINTENDO3DS_PORT_STATUS.md` for the cleanup list.
 * The 3DS renderer uses Citro3D. Meshes are transformed and lit by a PICA200

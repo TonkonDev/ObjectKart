@@ -1,6 +1,6 @@
 # Nintendo 3DS Port — Status Handoff
 
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 This document is the handoff for the Nintendo 3DS / Azahar port. The port is
 **playable in Azahar**: it boots, renders the menu and the full 3D race world,
@@ -46,7 +46,15 @@ accepts input, and loads audio. Physical 3DS hardware is still untested.
   870–1100 ms to 400–500 ms per early frame. The remaining cost is `SDL_LoadWAV`
   reading the large engine/tyre WAVs. A single-read loader experiment did not
   help and was reverted.
+- **In-game FPS during a race is still low on 3DS** even after audio loading is
+  gated (race cannot start until `audioLoaded_`). The Ogg music decode is now
+  skipped on 3DS, per-object frustum culling is disabled to save ARM9 cycles,
+  and `tan(fovY/2)` is cached in `Camera`. Remaining suspect: 8-racer simulation
+  plus the 6702-triangle depth-sorted 3D pass on the ARM9. No profiler available;
+  profile via opponent-count reduction if needed.
 - 3D sprite/billboard texture orientation (V axis) is **not verified**.
+- Character billboards were depth-occluded on 3DS (only the eyes showed); fixed
+  by raising `mountOffset.y` from 0.0 to 0.1 so sprites clear the kart mesh.
 - Debug artifacts remain in the tree (see section 5).
 - No physical 3DS hardware test. Azahar only.
 
@@ -315,6 +323,16 @@ to the deferred load queue alongside the recorded SFX, so the decoder does not
 run until the menu has been presented. ROMFS therefore carries the Ogg track
 and `playMusic("race_theme")` finds it once loading completes. The Ogg decoder
 is compiled into both targets through `Platforms/Nintendo3DS/CMakeLists.txt`.
+
+### 4.2 Ogg music on 3DS (disabled)
+
+Decoding the full 92 s / 32 kHz `race_theme.ogg` with `stb_vorbis` in one frame
+blocked the 3DS main loop for several seconds and dropped the frame rate to 0.
+`GameApp::updateAudioLoading()` now skips `.ogg`/`.oga` entries when built with
+`OK_3DS`, so the game stays responsive; music is silent on 3DS. SFX (WAV) still
+load one per frame. Re-enabling music needs an incremental/streaming decoder or
+an off-main-thread decode. `GameApp::startRace()` is also gated on `audioLoaded_`
+so a race cannot begin mid-load.
 
 ---
 

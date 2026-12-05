@@ -210,3 +210,7 @@ device shows its own button names (A/B/X/Y on Nintendo).
    on-SD log at `sdmc:/objectkart.log`.
 4. `CMakeLists.txt` under a `CMAKE_SYSTEM_NAME STREQUAL "Nintendo3DS"` branch,
    with embedded `Content/` and SMDH packaging.
+5. 3DS-specific audio: Ogg Vorbis music is skipped at load time (decoding a full
+   track blocked the main loop), SFX load one per frame, and race start is gated
+   on `audioLoaded_`. `tan(fovY/2)` is cached in `Camera` and per-object frustum
+   culling is disabled to save ARM9 cycles.
