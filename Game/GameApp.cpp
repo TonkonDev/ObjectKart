@@ -1436,6 +1436,17 @@ void GameApp::updateAudioLoading()
         return;
     }
     const auto& entry = pendingAudio_[audioLoadIndex_++];
+#ifdef OK_3DS
+    // Decoding a full Ogg Vorbis track (stb_vorbis) in one frame blocks the 3DS
+    // for several seconds and drops the frame rate to zero. Skip Ogg files on
+    // 3DS so the game stays responsive; music is unavailable there until the
+    // decoder learns to stream or run off the main thread.
+    const std::string ext = fileio::extensionOf(entry.second);
+    if (ext == "ogg" || ext == "OGG" || ext == "oga" || ext == "OGA") {
+        log::info("audio: skipping Ogg on 3DS (" + entry.first + ")");
+        return;
+    }
+#endif
     platform_->loadSound(entry.first, entry.second);
 #else
     audioLoaded_ = true;
