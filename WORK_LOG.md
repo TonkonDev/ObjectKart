@@ -520,3 +520,19 @@
   85% of the engine gain at equal user volumes, so the gap cannot silently
   widen again.
 * PC CTest 3/3; 3DS build clean.
+
+### Web controls: analog stick, working throttle, fullscreen
+
+* Fullscreen was requested on `#stage`, the canvas wrapper, and only the
+  fullscreen element is painted, so the on-screen pad disappeared. The FULL
+  button now full-screens `document.documentElement`.
+* Accelerate and brake did nothing on touch. The pad wrote `held_` flags, but
+  `input_.throttle` / `input_.brake` were assembled from keyboard and gamepad
+  state only; touch now contributes its own terms to that mix.
+* Replaced the directional arrows with an analog stick. `ok_touch_steer()`
+  writes `TouchState::steer`, which steers proportionally when neither keys nor
+  a pad are steering. The stick's cardinal flags drive menus only, so a half
+  tilt is not flattened into full lock.
+* Verified: web build OK, `index.js` exposes `_ok_touch_steer`, the page boots
+  with ES 3.0 shaders and all content loaded, and a synthetic pointer drag moves
+  the knob and recentres on release. Real phone play-through not observed.

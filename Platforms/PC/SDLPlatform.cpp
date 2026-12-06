@@ -643,6 +643,19 @@ void SDLPlatform::updateInput()
         return best;
     };
 
+#ifdef __EMSCRIPTEN__
+    // On-screen stick and buttons from the page, sampled next to the keys and
+    // pads. Steering is analog; the buttons are plain held flags.
+    const web::TouchState& touch = web::touchState();
+    const f32 touchSteer = clampf(touch.steer, -1.0f, 1.0f);
+    const f32 touchThrottle = touch.accel ? 1.0f : 0.0f;
+    const f32 touchBrake = touch.brake ? 1.0f : 0.0f;
+#else
+    const f32 touchSteer = 0.0f;
+    const f32 touchThrottle = 0.0f;
+    const f32 touchBrake = 0.0f;
+#endif
+
     const f32 steerAxis = applyDeadzone(padAxis(SDL_CONTROLLER_AXIS_LEFTX));
     const f32 throttleAxis = triggerValue(padAxis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT));
     const f32 brakeAxis = triggerValue(padAxis(SDL_CONTROLLER_AXIS_TRIGGERLEFT));
@@ -714,11 +727,10 @@ void SDLPlatform::updateInput()
 #ifdef __EMSCRIPTEN__
     // The page's on-screen pad writes into the same action state as the keys
     // and gamepads, so edges, menus and racing all keep working unchanged.
-    const web::TouchState& touch = web::touchState();
+    // The stick's cardinal flags are menu navigation only: racing steering uses
+    // the analog value below, so a half tilt is not flattened into full lock.
     if (touch.accel) held_[static_cast<int>(Action::Accel)] = true;
     if (touch.brake) held_[static_cast<int>(Action::Brake)] = true;
-    if (touch.left) held_[static_cast<int>(Action::SteerLeft)] = true;
-    if (touch.right) held_[static_cast<int>(Action::SteerRight)] = true;
     if (touch.drift) held_[static_cast<int>(Action::Drift)] = true;
     if (touch.item) held_[static_cast<int>(Action::Item)] = true;
     if (touch.pause) held_[static_cast<int>(Action::Pause)] = true;
@@ -743,6 +755,8 @@ void SDLPlatform::updateInput()
     // Analog stick wins only when the keyboard is not steering, so a resting
     // stick never fights or inverts keyboard input.
     if (std::fabs(steering) < 0.01f && std::fabs(steerAxis) > 0.0f) steering = steerAxis;
+    // The on-screen stick steers proportionally when nothing else is steering.
+    if (std::fabs(steering) < 0.01f && std::fabs(touchSteer) > 0.0f) steering = touchSteer;
 
     const f32 keyboardThrottle = keyDown(Action::Accel) ? 1.0f : 0.0f;
     const f32 keyboardBrake = keyDown(Action::Brake) ? 1.0f : 0.0f;
@@ -751,8 +765,12 @@ void SDLPlatform::updateInput()
     input_.steering = clampf(steering, -1.0f, 1.0f);
     input_.throttle = maxf(keyboardThrottle, coreAccel ? 1.0f : 0.0f);
     input_.throttle = maxf(input_.throttle, analogAccel ? throttleAxis : 0.0f);
+    // Touch throttle/brake keep their own terms: held_ includes them for menus,
+    // but the throttle value is what the karts actually read.
+    input_.throttle = maxf(input_.throttle, touchThrottle);
     input_.brake = maxf(keyboardBrake, coreBrake ? 1.0f : 0.0f);
     input_.brake = maxf(input_.brake, analogBrake ? brakeAxis : 0.0f);
+    input_.brake = maxf(input_.brake, touchBrake);
     input_.drift = held_[static_cast<int>(Action::Drift)];
     input_.driftPressed = pressed(Action::Drift);
     input_.useItem = pressed(Action::Item);

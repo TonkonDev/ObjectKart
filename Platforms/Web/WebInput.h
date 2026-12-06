@@ -11,6 +11,8 @@ struct TouchState {
     bool accel = false;
     bool brake = false;
     bool left = false;
+    // Analog steering from the on-screen stick, -1 (full left) .. 1 (right).
+    float steer = 0.0f;
     bool right = false;
     bool drift = false;
     bool item = false;

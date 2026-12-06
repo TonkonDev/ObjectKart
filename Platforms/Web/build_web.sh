@@ -29,7 +29,7 @@ PLATFORM_SOURCES=$(find Platforms/PC -name '*.cpp' ! -name 'main_pc.cpp' | sort)
     -sUSE_SDL=2 \
     -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 \
     -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864 -sSTACK_SIZE=8388608 \
-    -sEXPORTED_FUNCTIONS='["_main","_ok_touch_button","_ok_touch_clear"]' \
+    -sEXPORTED_FUNCTIONS='["_main","_ok_touch_button","_ok_touch_steer","_ok_touch_clear"]' \
     -sENVIRONMENT=web \
     --preload-file "Content@Content" \
     --shell-file Platforms/Web/shell.html \

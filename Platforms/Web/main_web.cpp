@@ -72,6 +72,12 @@ EMSCRIPTEN_KEEPALIVE void ok_touch_button(int id, int down)
     }
 }
 
+// Analog steering from the on-screen stick, -1 (full left) .. 1 (full right).
+EMSCRIPTEN_KEEPALIVE void ok_touch_steer(float value)
+{
+    ok::web::touchState().steer = value;
+}
+
 // Drops every held touch button, e.g. when the page loses focus mid-press.
 EMSCRIPTEN_KEEPALIVE void ok_touch_clear()
 {

@@ -48,7 +48,33 @@
         transition: background 60ms linear, transform 60ms linear;
     }
     .btn.on { background: rgba(255, 186, 74, 0.85); border-color: #ffd79a; color: #17120a; transform: scale(0.96); }
-    .btn.nav { --pad: clamp(48px, 11vmin, 68px); font-size: 18px; }
+    /* Analog steering stick: a base ring with a knob that follows the finger. */
+    .stick {
+        pointer-events: auto;
+        position: relative;
+        width: clamp(124px, 29vmin, 172px);
+        height: clamp(124px, 29vmin, 172px);
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.26);
+        background: radial-gradient(circle at 50% 50%, rgba(30, 36, 48, 0.66), rgba(20, 25, 34, 0.42) 70%, rgba(16, 20, 28, 0.28));
+        box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.5);
+        touch-action: none;
+    }
+    .stick .knob {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 46%;
+        height: 46%;
+        border-radius: 50%;
+        background: radial-gradient(circle at 38% 32%, #f7faff, #b9c6dd 62%, #8492aa);
+        border: 1px solid rgba(255, 255, 255, 0.55);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+        transform: translate(-50%, -50%);
+        will-change: transform;
+    }
+    .stick.on { border-color: rgba(255, 186, 74, 0.8); }
+    .stick.on .knob { background: radial-gradient(circle at 38% 32%, #fff6e6, #ffcf8a 62%, #e0a355); }
     .btn.act { --pad: clamp(56px, 13vmin, 82px); }
     .btn.act.go { min-width: calc(var(--pad) * 1.35); background: rgba(72, 148, 255, 0.62); border-color: rgba(170, 208, 255, 0.75); }
     .btn.act.go.on { background: rgba(255, 186, 74, 0.9); }
@@ -73,11 +99,8 @@
     <button class="btn" id="fullscreen" type="button" aria-label="Toggle fullscreen">FULL</button>
     <button class="btn" id="pause" type="button" data-btn="6" aria-label="Pause">II</button>
     <div class="cluster left">
-        <button class="btn nav" type="button" data-btn="9" aria-label="Up">&#9650;</button>
-        <div class="row">
-            <button class="btn nav" type="button" data-btn="2" aria-label="Left">&#9664;</button>
-            <button class="btn nav" type="button" data-btn="10" aria-label="Down">&#9660;</button>
-            <button class="btn nav" type="button" data-btn="3" aria-label="Right">&#9654;</button>
+        <div id="stick" class="stick" role="application" aria-label="Steering stick">
+            <div id="stick-knob" class="knob"></div>
         </div>
     </div>
     <div class="cluster right">
@@ -135,6 +158,7 @@
             var on = pad.querySelectorAll('.btn.on');
             for (var i = 0; i < on.length; ++i) on[i].classList.remove('on');
             if (typeof Module._ok_touch_clear === 'function') Module._ok_touch_clear();
+            resetStick();
         }
 
         var buttons = pad.querySelectorAll('[data-btn]');
@@ -161,20 +185,102 @@
             btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
         });
 
+        // Analog stick. Racing gets a proportional steer value; the same tilt
+        // doubles as menu up/down/left/right so every screen is touch-drivable.
+        var stick = document.getElementById('stick');
+        var knob = document.getElementById('stick-knob');
+        var stickId = null;
+        var stickDirs = { 2: false, 3: false, 9: false, 10: false };
+
+        function steerTo(value) {
+            if (typeof Module._ok_touch_steer === 'function') Module._ok_touch_steer(value);
+        }
+
+        function stickDir(id, down) {
+            if (stickDirs[id] === down) return;
+            stickDirs[id] = down;
+            send(id, down);
+        }
+
+        function stickMove(event) {
+            var rect = stick.getBoundingClientRect();
+            var radius = rect.width * 0.5;
+            var travel = radius * 0.66;
+            var dx = event.clientX - (rect.left + radius);
+            var dy = event.clientY - (rect.top + radius);
+            var length = Math.sqrt(dx * dx + dy * dy);
+            if (length > travel) {
+                dx = dx / length * travel;
+                dy = dy / length * travel;
+            }
+            knob.style.transform = 'translate(-50%, -50%) translate(' + dx + 'px, ' + dy + 'px)';
+            var nx = dx / travel;
+            var ny = dy / travel;
+            steerTo(Math.abs(nx) < 0.12 ? 0 : nx);
+            stickDir(2, nx < -0.4);
+            stickDir(3, nx > 0.4);
+            stickDir(9, ny < -0.5);
+            stickDir(10, ny > 0.5);
+        }
+
+        function resetStick() {
+            var id = stickId;
+            stickId = null;
+            stick.classList.remove('on');
+            knob.style.transform = 'translate(-50%, -50%)';
+            steerTo(0);
+            stickDir(2, false);
+            stickDir(3, false);
+            stickDir(9, false);
+            stickDir(10, false);
+            if (id !== null && stick.releasePointerCapture) {
+                try { stick.releasePointerCapture(id); } catch (e) { /* ignore */ }
+            }
+        }
+
+        stick.addEventListener('pointerdown', function (event) {
+            event.preventDefault();
+            stickId = event.pointerId;
+            stick.classList.add('on');
+            if (stick.setPointerCapture) {
+                try { stick.setPointerCapture(event.pointerId); } catch (e) { /* ignore */ }
+            }
+            stickMove(event);
+        });
+        stick.addEventListener('pointermove', function (event) {
+            if (event.pointerId !== stickId) return;
+            event.preventDefault();
+            stickMove(event);
+        });
+        ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (name) {
+            stick.addEventListener(name, function (event) {
+                if (stickId === null) return;
+                if (event.pointerId !== undefined && event.pointerId !== stickId) return;
+                resetStick();
+            });
+        });
+
         window.addEventListener('blur', releaseAll);
         document.addEventListener('visibilitychange', function () {
             if (document.hidden) releaseAll();
         });
 
-        document.getElementById('fullscreen').addEventListener('click', function () {
-            var stage = document.getElementById('stage');
+        // Fullscreen the whole document, not just the canvas stage: only the
+        // fullscreen element is rendered on screen, so the pad must be inside it.
+        var fullscreenButton = document.getElementById('fullscreen');
+        fullscreenButton.addEventListener('click', function () {
+            var root = document.documentElement;
             if (!document.fullscreenElement) {
-                if (stage.requestFullscreen) stage.requestFullscreen();
+                var request = root.requestFullscreen || root.webkitRequestFullscreen;
+                if (request) request.call(root);
                 var lock = screen.orientation && screen.orientation.lock;
                 if (lock) { try { screen.orientation.lock('landscape').catch(function () {}); } catch (e) {} }
             } else if (document.exitFullscreen) {
                 document.exitFullscreen();
             }
+        });
+        document.addEventListener('fullscreenchange', function () {
+            fullscreenButton.textContent = document.fullscreenElement ? 'EXIT' : 'FULL';
         });
     })();
 
