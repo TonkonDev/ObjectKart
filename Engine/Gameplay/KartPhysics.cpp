@@ -242,11 +242,10 @@ void KartController::step(const KartInput& input, const KartPhysicsDef& def, Sur
         const f32 commitment =
             0.65f + def.driftSteeringChargeMultiplier * clampf(along, 0.0f, 1.0f);
         const f32 quality = body_.airborne ? 0.0f : pace * commitment;
-        // Stop at the top tier instead of accumulating unlimited power.
-        if (body_.driftTier < 3) {
-            body_.driftCharge =
-                minf(body_.driftCharge + dt * def.driftChargeRate * quality, def.driftChargeMax);
-        }
+        // Charge keeps filling after the top tier so the HUD bar can reach
+        // full; the tier itself is already capped at 3.
+        body_.driftCharge =
+            minf(body_.driftCharge + dt * def.driftChargeRate * quality, def.driftChargeMax);
         body_.driftTier = tierForCharge(def, body_.driftCharge);
     }
 
@@ -276,7 +275,11 @@ void KartController::step(const KartInput& input, const KartPhysicsDef& def, Sur
         const f32 slipRatio =
             clampf(std::fabs(body_.driftAngle) / maxf(0.02f, def.driftMaxAngle), 0.0f, 1.0f);
         const f32 counter = clampf(-along, 0.0f, 1.0f) * slipRatio;
-        const f32 authority = clampf(0.30f + 0.45f * along - 0.42f * counter, 0.0f, 0.75f);
+        // Counter-steering used to bleed the turn rate all the way to zero,
+        // which made a resisting drift run dead straight. It now keeps a small
+        // amount of the arc so the line still curves while resisting.
+        const f32 authority =
+            clampf(0.30f + 0.45f * along - 0.38f * counter, 0.18f, 0.75f);
         yawDelta = static_cast<f32>(body_.driftDirection) * def.driftSteerRate *
                    def.driftSteeringSensitivity * authority * lowSpeedFactor * dt;
         if (body_.airborne) yawDelta *= def.airControl;

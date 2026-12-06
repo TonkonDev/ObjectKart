@@ -64,6 +64,30 @@ R/ZR drift, L/ZL item, Y look behind, Start pause, Select restart, X debug.
 Menus and HUD hints use device-specific glyphs (A/B/X/Y) instead of keyboard
 key names, so confirm, back, overlay and restart are labelled correctly.
 
+### Web (WebAssembly)
+
+Requirements: an installed Emscripten SDK with `emcc` on `PATH` (or `EMCC`
+pointing at it). The build emits WebGL2 + WebAssembly and preloads `Content/`
+into the page's virtual filesystem, so the site is fully static and needs no
+server-side code.
+
+```sh
+Platforms/Web/build_web.sh
+python -m http.server 8000 --directory docs
+```
+
+Output lands in `docs/`, which is the GitHub Pages root (`.nojekyll` included so
+Jekyll leaves the `.wasm`/`.data` payloads alone). Serve it over HTTP rather
+than opening `index.html` directly: browsers refuse WebAssembly and data files
+loaded from `file://`.
+
+The web build is a port of the desktop build, sharing gameplay, content and the
+`Renderer` interface; `Platforms/PC/GLRenderer.cpp` carries GLSL ES 3.00 shader
+variants for WebGL2. Controls are auto-detected: keyboard and gamepads behave
+exactly as on PC, and on a touch screen an on-screen pad appears with a steering
+pad on the left and accelerate/brake/drift/item on the right, plus pause and
+fullscreen buttons.
+
 Audio is loaded one sound per frame after the menu appears. Load-time resampling
 was removed: WAVs are decoded at their native rate and the mixer scales playback
 with `SoundBuffer::rateScale`. This cut the worst startup stalls from roughly

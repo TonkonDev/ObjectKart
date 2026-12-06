@@ -16,6 +16,104 @@ GLApi glapi;
 
 namespace {
 
+#ifdef __EMSCRIPTEN__
+// Browsers only accept GLSL ES 3.00, so the web build carries ES variants of
+// the same programs (precision qualifiers, `in`/`out` varyings, ES entry points)
+// instead of the desktop GLSL 3.30 sources.
+const char* kMeshVertexShader = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec4 aColor;
+layout(location = 3) in vec2 aUV;
+layout(location = 4) in vec2 aUV2;
+uniform mat4 uViewProj;
+uniform mat4 uModel;
+out vec3 vNormal;
+out vec4 vColor;
+out vec2 vUV;
+out vec2 vUV2;
+void main()
+{
+    vec4 world = uModel * vec4(aPos, 1.0);
+    vNormal = mat3(uModel) * aNormal;
+    vColor = aColor;
+    vUV = aUV;
+    vUV2 = aUV2;
+    gl_Position = uViewProj * world;
+}
+)";
+
+const char* kMeshFragmentShader = R"(#version 300 es
+precision highp float;
+in vec3 vNormal;
+in vec4 vColor;
+in vec2 vUV;
+in vec2 vUV2;
+uniform sampler2D uTexture;
+uniform sampler2D uLightmap;
+uniform int uUseTexture;
+uniform int uUseLightmap;
+uniform int uUnlit;
+uniform vec4 uTint;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uAmbient;
+out vec4 FragColor;
+void main()
+{
+    vec4 color = vColor * uTint;
+    if (uUseTexture == 1) {
+        color *= texture(uTexture, vUV);
+    }
+    vec3 light = uAmbient;
+    if (uUnlit == 0) {
+        float ndl = max(dot(normalize(vNormal), uSunDir), 0.0);
+        light += uSunColor * ndl;
+    }
+    color.rgb *= light;
+    if (uUseLightmap == 1) {
+        color.rgb *= texture(uLightmap, vUV2).rgb * 1.8;
+    }
+    if (color.a < 0.01) discard;
+    FragColor = color;
+}
+)";
+
+const char* kQuadVertexShader = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aUV;
+layout(location = 2) in vec4 aColor;
+uniform mat4 uMVP;
+out vec2 vUV;
+out vec4 vColor;
+void main()
+{
+    vUV = aUV;
+    vColor = aColor;
+    gl_Position = uMVP * vec4(aPos, 1.0);
+}
+)";
+
+const char* kQuadFragmentShader = R"(#version 300 es
+precision highp float;
+in vec2 vUV;
+in vec4 vColor;
+uniform sampler2D uTexture;
+uniform int uUseTexture;
+out vec4 FragColor;
+void main()
+{
+    vec4 color = vColor;
+    if (uUseTexture == 1) {
+        color *= texture(uTexture, vUV);
+    }
+    if (color.a < 0.01) discard;
+    FragColor = color;
+}
+)";
+#else // !__EMSCRIPTEN__
 const char* kMeshVertexShader = R"(#version 330 core
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
@@ -105,6 +203,7 @@ void main()
     FragColor = color;
 }
 )";
+#endif // !__EMSCRIPTEN__
 
 template <typename T>
 bool loadProc(T& target, const char* name)
@@ -131,36 +230,44 @@ bool GLRenderer::init(void* nativeWindow, int width, int height)
     SDL_GL_MakeCurrent(window, SDL_GL_GetCurrentContext());
 
     bool loaded = true;
-    loaded &= loadProc(glapi.GenVertexArrays, "glGenVertexArrays");
-    loaded &= loadProc(glapi.BindVertexArray, "glBindVertexArray");
-    loaded &= loadProc(glapi.DeleteVertexArrays, "glDeleteVertexArrays");
-    loaded &= loadProc(glapi.GenBuffers, "glGenBuffers");
-    loaded &= loadProc(glapi.BindBuffer, "glBindBuffer");
-    loaded &= loadProc(glapi.BufferData, "glBufferData");
-    loaded &= loadProc(glapi.DeleteBuffers, "glDeleteBuffers");
-    loaded &= loadProc(glapi.EnableVertexAttribArray, "glEnableVertexAttribArray");
-    loaded &= loadProc(glapi.VertexAttribPointer, "glVertexAttribPointer");
-    loaded &= loadProc(glapi.CreateShader, "glCreateShader");
-    loaded &= loadProc(glapi.ShaderSource, "glShaderSource");
-    loaded &= loadProc(glapi.CompileShader, "glCompileShader");
-    loaded &= loadProc(glapi.GetShaderiv, "glGetShaderiv");
-    loaded &= loadProc(glapi.GetShaderInfoLog, "glGetShaderInfoLog");
-    loaded &= loadProc(glapi.DeleteShader, "glDeleteShader");
-    loaded &= loadProc(glapi.CreateProgram, "glCreateProgram");
-    loaded &= loadProc(glapi.AttachShader, "glAttachShader");
-    loaded &= loadProc(glapi.LinkProgram, "glLinkProgram");
-    loaded &= loadProc(glapi.GetProgramiv, "glGetProgramiv");
-    loaded &= loadProc(glapi.GetProgramInfoLog, "glGetProgramInfoLog");
-    loaded &= loadProc(glapi.UseProgram, "glUseProgram");
-    loaded &= loadProc(glapi.DeleteProgram, "glDeleteProgram");
-    loaded &= loadProc(glapi.GetUniformLocation, "glGetUniformLocation");
-    loaded &= loadProc(glapi.Uniform1i, "glUniform1i");
-    loaded &= loadProc(glapi.Uniform1f, "glUniform1f");
-    loaded &= loadProc(glapi.Uniform3fv, "glUniform3fv");
-    loaded &= loadProc(glapi.Uniform4fv, "glUniform4fv");
-    loaded &= loadProc(glapi.UniformMatrix4fv, "glUniformMatrix4fv");
-    loaded &= loadProc(glapi.ActiveTexture, "glActiveTexture");
-    loaded &= loadProc(glapi.GenerateMipmap, "glGenerateMipmap");
+    // Desktop GL needs a runtime lookup; WebGL2 exposes the same entry points
+    // directly through the linked ES 3.0 library.
+#ifdef __EMSCRIPTEN__
+#define OK_LOAD_PROC(field, glname) glapi.field = glname
+#else
+#define OK_LOAD_PROC(field, glname) loaded &= loadProc(glapi.field, #glname)
+#endif
+    loaded &= (OK_LOAD_PROC(GenVertexArrays, glGenVertexArrays), true);
+    loaded &= (OK_LOAD_PROC(BindVertexArray, glBindVertexArray), true);
+    loaded &= (OK_LOAD_PROC(DeleteVertexArrays, glDeleteVertexArrays), true);
+    loaded &= (OK_LOAD_PROC(GenBuffers, glGenBuffers), true);
+    loaded &= (OK_LOAD_PROC(BindBuffer, glBindBuffer), true);
+    loaded &= (OK_LOAD_PROC(BufferData, glBufferData), true);
+    loaded &= (OK_LOAD_PROC(DeleteBuffers, glDeleteBuffers), true);
+    loaded &= (OK_LOAD_PROC(EnableVertexAttribArray, glEnableVertexAttribArray), true);
+    loaded &= (OK_LOAD_PROC(VertexAttribPointer, glVertexAttribPointer), true);
+    loaded &= (OK_LOAD_PROC(CreateShader, glCreateShader), true);
+    loaded &= (OK_LOAD_PROC(ShaderSource, glShaderSource), true);
+    loaded &= (OK_LOAD_PROC(CompileShader, glCompileShader), true);
+    loaded &= (OK_LOAD_PROC(GetShaderiv, glGetShaderiv), true);
+    loaded &= (OK_LOAD_PROC(GetShaderInfoLog, glGetShaderInfoLog), true);
+    loaded &= (OK_LOAD_PROC(DeleteShader, glDeleteShader), true);
+    loaded &= (OK_LOAD_PROC(CreateProgram, glCreateProgram), true);
+    loaded &= (OK_LOAD_PROC(AttachShader, glAttachShader), true);
+    loaded &= (OK_LOAD_PROC(LinkProgram, glLinkProgram), true);
+    loaded &= (OK_LOAD_PROC(GetProgramiv, glGetProgramiv), true);
+    loaded &= (OK_LOAD_PROC(GetProgramInfoLog, glGetProgramInfoLog), true);
+    loaded &= (OK_LOAD_PROC(UseProgram, glUseProgram), true);
+    loaded &= (OK_LOAD_PROC(DeleteProgram, glDeleteProgram), true);
+    loaded &= (OK_LOAD_PROC(GetUniformLocation, glGetUniformLocation), true);
+    loaded &= (OK_LOAD_PROC(Uniform1i, glUniform1i), true);
+    loaded &= (OK_LOAD_PROC(Uniform1f, glUniform1f), true);
+    loaded &= (OK_LOAD_PROC(Uniform3fv, glUniform3fv), true);
+    loaded &= (OK_LOAD_PROC(Uniform4fv, glUniform4fv), true);
+    loaded &= (OK_LOAD_PROC(UniformMatrix4fv, glUniformMatrix4fv), true);
+    loaded &= (OK_LOAD_PROC(ActiveTexture, glActiveTexture), true);
+    loaded &= (OK_LOAD_PROC(GenerateMipmap, glGenerateMipmap), true);
+#undef OK_LOAD_PROC
     if (!loaded) {
         log::error("GLRenderer: OpenGL 3.3 functions unavailable");
         return false;

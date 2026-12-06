@@ -1,5 +1,89 @@
 # Work log
 
+## 2026-12-06 - Web (WebAssembly) port with touch controls, GitHub Pages release
+
+* New `Platforms/Web` target: `main_web.cpp` stages the same `SDLPlatform` and
+  `GLRenderer` as the desktop build and hands the frame loop to
+  `emscripten_set_main_loop`, so the browser's `requestAnimationFrame` clock owns
+  timing while the fixed 60 Hz simulation stays untouched.
+* WebGL2 is a GLES 3.0 context, so `GLApi.h` includes `<GLES3/gl3.h>` on
+  `__EMSCRIPTEN__` and the renderer loads its entry points directly instead of
+  through `SDL_GL_GetProcAddress`. `GLRenderer.cpp` carries GLSL ES 3.00 variants
+  of the mesh and quad programs (precision qualifiers, ES `in`/`out`); the desktop
+  GLSL 3.30 sources are unchanged.
+* `SDLPlatform` asks for an ES 3.0 profile on the web and merges on-screen button
+  state into the same `held_` action table used by keys and pads, so edge
+  detection, menus and racing all work identically for touch.
+* `Platforms/Web/shell.html` is the page shell: dark letterboxed canvas, loading
+  screen, fullscreen button, and a touch pad that appears automatically on touch
+  screens (left steering/navigation pad, right accelerate/brake/drift/item).
+* `Platforms/Web/build_web.sh` builds `docs/index.html|.js|.wasm|.data` with
+  `--preload-file Content@Content`; `.github/workflows/pages.yml` deploys `docs/`
+  to GitHub Pages.
+* Checks: the build links (1.0 MB wasm, 31 MB preloaded content) and the page
+  loads in Chromium: WebGL2/ES 3.0 context created, shaders compiled, all
+  content and 27 audio files loaded, canvas sized to 1280x720, touch pad
+  detected and shown. Not checked: the running race and touch driving, because
+  the browser window was hidden and Chromium pauses requestAnimationFrame
+  there (visibilityState was "hidden").
+
+## 2026-12-06 - Normal difficulty nudge, sprite side views, menu life, replay audio/effects
+
+* Normal difficulty 1.00 -> 1.04: the same multiplier on AI top speed, acceleration
+  and aggression, so the middle setting asks a little more without becoming Hard.
+* Side-view sprites were mirrored. Placeholder character art moved the profile face
+  along `+sin(angle)`, but a camera on the character's right sees the nose point to
+  the *left* of the screen (screen-right is -Z when looking from +X at a kart facing
+  +Z), so every profile read as the back of the head. The face layer now uses
+  `-sin(angle)`. The sector mapping itself was correct and matches the SDK's
+  azimuth-to-direction convention (0 = front, 4 = +90 degrees).
+* Menu animation: speed lines drifting across the header, the title bobbing with a
+  soft shadow and a breathing subtitle, a small kart driving along the top edge, and
+  a pulsing highlight plus nudging chevron on the selected row (main menu and the
+  character-select rows). Driven by a new `uiTime_` clock; no new assets.
+* Replay audio fix: the mix was fed from `Race`, so the results replay played the
+  parked simulation's engine. `KartAudio` now builds from a `DriveState` snapshot,
+  and the replay fills that snapshot from the recorded karts - engine pitch/level,
+  tyre scrub, wind and the rival voices all follow the replay.
+* Replay effects fix: the last-seconds replay recorded position and yaw only, so it
+  had no drift/boost state and `emitRaceEffects` never ran outside the race. The
+  recording now stores the whole `KartBody` (6 s rolling window), the replay
+  interpolates it into `replayBodies_`, and the same continuous effect and tyre-mark
+  code runs from those bodies: drift smoke, charge sparks and gear clicks, boost
+  flames, off-road dust and skid marks. Particles and marks are cleared when the
+  replay loops so nothing is drawn across the jump. Kart visuals and the HUD speed
+  readout use the replayed bodies too.
+* Checks: self-test 500/0 PASS, determinism PASS, content validation OK, smoke test
+  180 frames (65 draws, 15796 triangles), 3DS build OK (pre-existing unused
+  `cullAspect` warning). Nothing was seen running: the sprite orientation, menu
+  animation and replay are unverified visually.
+
+## 2026-12-06 - Race drama (the start stops deciding) and a real Sunset Loop
+
+* Catch-up rework: the old band compared karts only to the player (+/-6%). Every
+  AI now scales off its gap to the leader in metres of lap progress - up to +15%
+  top speed for the karts behind, up to -5% for a runaway leader - with a 2.5%
+  final-lap push and late-race pass aggression, so the result stays open.
+* Item boxes are position-weighted instead of round-robin: the leader is offered
+  shields, the back of the field gets boosts and bolts. Deterministic roll, so
+  replays and the determinism check are unchanged.
+* Grid rows tightened (6.0 m -> 4.6 m), and the boost pad that sat 30 m after the
+  line (a free launch for the front row) moved into the mid-lap.
+* Sunset Loop rebuilt: 32 filleted control points instead of 12, 637 m per lap,
+  min centreline clearance 53 m, corner radii 20-44 m, with an S section and a
+  tight U. Pads and dirt/ice zones repositioned to the new arc lengths.
+* Scenery: distant hills, two grandstands on the start straight, 12 light towers,
+  tyre stacks on the outside of braking corners, two banner arches, and clustered
+  roadside props. Track mesh 9070 -> 14996 triangles, still one draw call.
+* AI fix found while measuring the new track: the steering lookahead now shortens
+  in tight corners (a long aim point cut the apex and put karts in the wall). That
+  alone took a 49 s finish spread with wall-chewing down to 13 s with no respawns.
+* Checkpoint fix: a kart shoved or respawned just past a gate now still collects
+  it, instead of silently needing an extra lap.
+* Headless race (3 laps, 8 karts): winner 70.47 s, top three within 0.23 s, last
+  83.70 s. Tests 500/0, determinism PASS, content validation OK, PC and 3DS build.
+
+
 ## 2026-12-05 (continued) — 3DS Ogg skip, audio gating, sprite occlusion, culling skip
 
 * 3DS 0-fps hang: `updateAudioLoading()` now skips `.ogg` files on 3DS (`#ifdef OK_3DS`),

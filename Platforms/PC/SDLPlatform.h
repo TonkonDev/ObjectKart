@@ -60,7 +60,7 @@ public:
 
     // Voice budget: fixed at compile time so the mixer never allocates and the
     // 3DS port can lower it without touching gameplay code.
-    static constexpr int kMaxLoopVoices = 6;   // 1 engine + 1 tyre + 4 rivals
+    static constexpr int kMaxLoopVoices = 7;   // 1 engine + 1 tyre + 4 rivals + 1 wind
     static constexpr int kMaxOneShots = 10;
 
 private:

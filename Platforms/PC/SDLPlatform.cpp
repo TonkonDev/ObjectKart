@@ -7,6 +7,10 @@
 #include "Core/Log.h"
 #include "Math/Math.h"
 
+#ifdef __EMSCRIPTEN__
+#include "WebInput.h"
+#endif
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -245,9 +249,16 @@ bool SDLPlatform::init(const PlatformConfig& config)
         return false;
     }
 
+#ifdef __EMSCRIPTEN__
+    // Browsers only expose WebGL2, which is a GLES 3.0 context.
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
 #endif
@@ -699,6 +710,27 @@ void SDLPlatform::updateInput()
         keyDown(Action::MenuLeft) || padButton(SDL_CONTROLLER_BUTTON_DPAD_LEFT) || stickLeftNow;
     held_[static_cast<int>(Action::MenuRight)] =
         keyDown(Action::MenuRight) || padButton(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || stickRightNow;
+
+#ifdef __EMSCRIPTEN__
+    // The page's on-screen pad writes into the same action state as the keys
+    // and gamepads, so edges, menus and racing all keep working unchanged.
+    const web::TouchState& touch = web::touchState();
+    if (touch.accel) held_[static_cast<int>(Action::Accel)] = true;
+    if (touch.brake) held_[static_cast<int>(Action::Brake)] = true;
+    if (touch.left) held_[static_cast<int>(Action::SteerLeft)] = true;
+    if (touch.right) held_[static_cast<int>(Action::SteerRight)] = true;
+    if (touch.drift) held_[static_cast<int>(Action::Drift)] = true;
+    if (touch.item) held_[static_cast<int>(Action::Item)] = true;
+    if (touch.pause) held_[static_cast<int>(Action::Pause)] = true;
+    if (touch.confirm) held_[static_cast<int>(Action::Confirm)] = true;
+    if (touch.back) held_[static_cast<int>(Action::Back)] = true;
+    if (touch.up) held_[static_cast<int>(Action::MenuUp)] = true;
+    if (touch.down) held_[static_cast<int>(Action::MenuDown)] = true;
+    held_[static_cast<int>(Action::MenuLeft)] =
+        held_[static_cast<int>(Action::MenuLeft)] || touch.left;
+    held_[static_cast<int>(Action::MenuRight)] =
+        held_[static_cast<int>(Action::MenuRight)] || touch.right;
+#endif
 
     auto pressed = [this](Action action) {
         const int index = static_cast<int>(action);

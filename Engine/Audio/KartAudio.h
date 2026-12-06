@@ -4,9 +4,29 @@
 #include "Audio/AudioSink.h"
 #include "Gameplay/KartPhysics.h"
 
+#include <vector>
+
 namespace ok {
 
 class Race;
+
+// One kart's driving state, independent of the simulation. The live race
+// builds these from its racers; the results replay builds them from recorded
+// bodies, so the mix follows whatever is on screen.
+struct DriveState {
+    Vec3 position;
+    f32 yaw = 0.0f;
+    f32 forwardSpeed = 0.0f;
+    f32 maxSpeed = 20.0f;
+    f32 driftAngle = 0.0f;
+    int driftTier = 0;
+    bool drifting = false;
+    bool boosting = false;
+    bool airborne = false;
+    bool finished = false;
+    SurfaceType surface = SurfaceType::Road;
+    f32 spinTimer = 0.0f;
+};
 
 // 0..1 how hard the tyres are scrubbing right now: drift angle, brake force
 // and spin-outs all feed the same value, so one loop covers every case.
@@ -28,6 +48,17 @@ struct KartAudioTuning {
     f32 engineWobble = 0.015f;        // +-1.5% level drift so it is not static
     f32 shiftVolume = 0.26f;
     f32 shiftCooldown = 0.30f;
+    // Speed-coupled pitch: the gear band sets the timbre, this lifts the rate
+    // with actual speed so holding top speed sounds different from cruising.
+    f32 engineSpeedPitch = 0.14f;
+
+    // ---- Wind rush -----------------------------------------------------
+    // One loop ("windloop") covers the airflow: level and pitch follow speed,
+    // with a short spike while boosting. It is the other half of "fast".
+    f32 windVolume = 0.55f;
+    f32 windPitchBase = 0.85f;
+    f32 windPitchRange = 0.45f;
+    f32 windAttack = 0.18f;
 
     // ---- Tyres: one loop covers drift, brake scrub and spin-outs -------
     f32 tyreVolume = 0.75f;
@@ -59,6 +90,9 @@ public:
     static constexpr int kPlayerTyreSlot = 1;
     static constexpr int kFirstOpponentSlot = 2;
     static constexpr int kMaxOpponentVoices = 4;
+    // Slot after the opponent pool. 3DS lowers the opponent count, so the slot
+    // is always free there as well.
+    static constexpr int kPlayerWindSlot = kFirstOpponentSlot + kMaxOpponentVoices;
 
     struct DebugState {
         f32 rpm = 0.0f;
@@ -86,6 +120,12 @@ public:
     // player leaves the race, `throttle`/`brake` are the player's inputs.
     void update(f32 dt, const Race* race, bool active, f32 throttle, f32 brake);
 
+    // The same mix fed from an explicit snapshot: the results replay uses this
+    // so the engine, tyres and wind follow the karts on screen instead of the
+    // stopped simulation parked behind them.
+    void updateFromStates(f32 dt, const std::vector<DriveState>& states, int playerIndex,
+                          bool active, bool racing, f32 throttle, f32 brake);
+
     // Event cues. Each has its own short cooldown and slight pitch variation
     // so repeated hits never stack into a peak or sound identical.
     void impact(f32 strength);
@@ -100,8 +140,9 @@ private:
         int band = -1;
     };
 
-    void updatePlayer(f32 dt, const Race& race, f32 throttle, f32 brake);
-    void updateOpponents(const Race& race, bool racing);
+    void updatePlayer(f32 dt, const std::vector<DriveState>& drives, int playerIndex,
+                      f32 throttle, f32 brake);
+    void updateOpponents(const std::vector<DriveState>& drives, int playerIndex, bool racing);
     void applyBusVolumes();
     f32 randomSigned();
 
@@ -118,6 +159,7 @@ private:
     f32 throttleSmooth_ = 0.0f;
     f32 wobblePhase_ = 0.0f;
     f32 tyreVolume_ = 0.0f;
+    f32 windVolume_ = 0.0f;
     f32 engineVolume_ = 0.0f;
     f32 enginePitch_ = 1.0f;
     int engineGear_ = -1;
@@ -131,6 +173,9 @@ private:
     // Dynamic mix.
     f32 duck_ = 1.0f;
     f32 duckHoldTimer_ = 0.0f;
+
+    // Per-frame snapshot of the live race, reused to avoid an allocation.
+    std::vector<DriveState> driveScratch_;
 
     OpponentVoice opponents_[kMaxOpponentVoices];
 

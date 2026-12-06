@@ -1,5 +1,14 @@
 #pragma once
 
+#ifdef __EMSCRIPTEN__
+// Web build: WebGL2 is exposed through Emscripten's OpenGL ES 3.0 headers,
+// which already declare every entry point this renderer uses.
+#include <GLES3/gl3.h>
+#include <cstddef>
+#ifndef APIENTRY
+#define APIENTRY
+#endif
+#else
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -63,6 +72,8 @@ typedef std::ptrdiff_t GLintptr;
 #ifndef GL_LEQUAL
 #define GL_LEQUAL 0x0203
 #endif
+
+#endif // !__EMSCRIPTEN__
 
 namespace ok {
 

@@ -58,6 +58,74 @@ void addSign(MeshBuilder& builder, const Vec3& base, f32 yaw, const Color& color
     builder.addBox(Vec3(0, 0, 0), Vec3(0.65f, 0.4f, 0.05f), color, rotation);
 }
 
+void addGrandstand(MeshBuilder& builder, const Vec3& base, f32 yaw, f32 length)
+{
+    const Mat4 transform = Mat4::rotationY(yaw) * Mat4::translation(base);
+    const Color frame(0.50f, 0.51f, 0.56f);
+    const Color roof(0.90f, 0.91f, 0.94f);
+    const Color seats[2] = {Color(0.86f, 0.33f, 0.26f), Color(0.24f, 0.47f, 0.76f)};
+    const int tiers = 3;
+    const f32 depth = 1.15f;
+    for (int i = 0; i < tiers; ++i) {
+        const f32 height = 0.62f * static_cast<f32>(i + 1);
+        const f32 z = depth * (static_cast<f32>(i) + 0.5f);
+        builder.addBox(Vec3(0.0f, height * 0.5f, z),
+                       Vec3(length * 0.5f, height * 0.5f, depth * 0.5f), frame, transform);
+        builder.addBox(Vec3(0.0f, height + 0.10f, z),
+                       Vec3(length * 0.5f - 0.3f, 0.10f, depth * 0.32f),
+                       seats[i % 2], transform);
+    }
+    const f32 top = 0.62f * static_cast<f32>(tiers);
+    builder.addBox(Vec3(0.0f, top + 2.0f, depth * 1.5f),
+                   Vec3(length * 0.5f + 0.5f, 0.14f, depth * 2.4f), roof, transform);
+    for (int side = -1; side <= 1; side += 2) {
+        const f32 x = static_cast<f32>(side) * (length * 0.45f);
+        builder.addBox(Vec3(x, top * 0.5f + 1.0f, depth * 1.5f),
+                       Vec3(0.12f, top * 0.5f + 1.0f, 0.12f), frame, transform);
+    }
+}
+
+// Stacked tyres mark the outside of every corner that needs braking.
+void addTireStack(MeshBuilder& builder, const Vec3& base, Rng& rng)
+{
+    const int count = 2 + static_cast<int>(rng.range(0.0f, 2.6f));
+    for (int i = 0; i < count; ++i) {
+        const Color color = (i % 2 == 0) ? Color(0.16f, 0.16f, 0.18f)
+                                        : Color(0.90f, 0.90f, 0.92f);
+        builder.addCylinderY(base + Vec3(0.0f, 0.16f + 0.30f * static_cast<f32>(i), 0.0f),
+                            0.42f, 0.15f, 6, color);
+    }
+}
+
+void addLightTower(MeshBuilder& builder, const Vec3& base, f32 yaw, Rng& rng)
+{
+    const Color pole(0.62f, 0.63f, 0.68f);
+    const Color lamp(1.0f, 0.93f, 0.72f);
+    const f32 height = rng.range(6.5f, 8.5f);
+    builder.addCylinderY(base + Vec3(0.0f, height * 0.5f, 0.0f), 0.10f, height * 0.5f, 6, pole);
+    const Mat4 head = Mat4::rotationY(yaw) * Mat4::translation(base + Vec3(0.0f, height, 0.0f));
+    builder.addBox(Vec3(0.0f, 0.0f, 0.55f), Vec3(0.85f, 0.22f, 0.30f), lamp, head);
+    builder.addBox(Vec3(0.0f, 0.30f, 0.55f), Vec3(0.90f, 0.10f, 0.34f), Color(0.34f, 0.35f, 0.40f),
+                   head);
+}
+
+// Banner arch spanning the road, used as a landmark mid-lap.
+void addArch(MeshBuilder& builder, const Track& track, f32 arc, const Color& banner)
+{
+    const Vec3 center = track.pointAt(arc);
+    const Vec3 right = track.rightAt(arc);
+    const Vec3 forward = track.forwardAt(arc);
+    const f32 half = track.barrierHalfWidth() + 1.4f;
+    const Color pillar(0.85f, 0.85f, 0.90f);
+    builder.addBox(center - right * half + Vec3(0.0f, 3.1f, 0.0f),
+                   Vec3(0.24f, 3.1f, 0.24f), pillar);
+    builder.addBox(center + right * half + Vec3(0.0f, 3.1f, 0.0f),
+                   Vec3(0.24f, 3.1f, 0.24f), pillar);
+    const Mat4 transform = Mat4::rotationY(std::atan2(forward.x, forward.z)) *
+                           Mat4::translation(center + Vec3(0.0f, 6.2f, 0.0f));
+    builder.addBox(Vec3(0.0f, 0.0f, 0.0f), Vec3(half + 0.3f, 0.55f, 0.22f), banner, transform);
+}
+
 void addFence(MeshBuilder& builder, const Vec3& base, const Vec3& direction, f32 length,
               const Color& color)
 {
@@ -226,28 +294,101 @@ bool buildTrackVisual(Renderer& renderer, const Track& track, TrackVisual& out, 
                        Vec3(lateral + 0.4f, 0.32f, 0.4f), beam);
     }
 
-    // Scenery: deterministic, hugs the outside of the barriers.
+    // Scenery: deterministic, hugs the outside of the barriers. The passes run
+    // from the horizon inwards so every section of the lap has something to
+    // read at a glance instead of one row of identical trees.
     Rng rng(static_cast<u32>(def.scenerySeed) * 7919u + 13u);
-    const f32 step = 16.0f;
-    for (f32 arc = 6.0f; arc < track.length() - 4.0f; arc += step) {
+    const f32 length = track.length();
+
+    // Distant hills: a horizon, so the world does not end at the grass plane.
+    {
+        const Vec3 center(25.0f, 0.0f, -10.0f);
+        const int hillCount = 14;
+        for (int i = 0; i < hillCount; ++i) {
+            const f32 angle = (static_cast<f32>(i) / static_cast<f32>(hillCount)) * PI * 2.0f;
+            const f32 radius = 420.0f + rng.range(0.0f, 190.0f);
+            const Vec3 base(center.x + std::cos(angle) * radius, 0.0f,
+                            center.z + std::sin(angle) * radius);
+            const f32 height = rng.range(55.0f, 125.0f);
+            const Color hill = shade(Color(0.33f, 0.29f, 0.43f), rng.range(0.85f, 1.20f));
+            builder.addConeY(base, height * 0.85f, height, 9, hill);
+        }
+    }
+
+    // Grandstands along the start straight, one each side.
+    {
+        const f32 arcs[2] = {26.0f, 50.0f};
+        const f32 sides[2] = {-1.0f, 1.0f};
+        for (int i = 0; i < 2; ++i) {
+            const Vec3 center = track.pointAt(arcs[i]);
+            const Vec3 right = track.rightAt(arcs[i]);
+            const Vec3 base = center + right * (sides[i] * (wallOffset + 4.4f));
+            // Local +z of the stand faces back toward the road.
+            const Vec3 facing = right * (sides[i] * -1.0f);
+            addGrandstand(builder, base, std::atan2(facing.x, facing.z),
+                          i == 0 ? 16.0f : 12.0f);
+        }
+    }
+
+    // Light towers: one every twelfth of the lap, alternating sides, so the
+    // circuit is lit (and readable) all the way round.
+    {
+        const int towerCount = 12;
+        for (int i = 0; i < towerCount; ++i) {
+            const f32 arc = (static_cast<f32>(i) + 0.5f) * (length / static_cast<f32>(towerCount));
+            const f32 side = (i % 2 == 0) ? -1.0f : 1.0f;
+            const Vec3 right = track.rightAt(arc);
+            const Vec3 base = track.pointAt(arc) + right * (side * (wallOffset + 2.4f));
+            const Vec3 facing = right * (side * -1.0f);
+            addLightTower(builder, base, std::atan2(facing.x, facing.z), rng);
+        }
+    }
+
+    // Tire stacks on the outside of every corner that actually needs braking.
+    {
+        int placed = 0;
+        for (f32 arc = 4.0f; arc < length && placed < 40; arc += 7.0f) {
+            const f32 curvature = track.signedCurvatureAt(arc);
+            if (std::fabs(curvature) < 0.030f) continue;
+            const f32 outside = curvature > 0.0f ? -1.0f : 1.0f;
+            const Vec3 base = track.pointAt(arc) +
+                              track.rightAt(arc) *
+                                  (outside * (wallOffset + 1.5f + rng.range(0.0f, 1.2f)));
+            addTireStack(builder, base, rng);
+            ++placed;
+        }
+    }
+
+    // Two banner arches over the road as landmarks: mid-lap and final sector.
+    addArch(builder, track, length * 0.47f, Color(0.90f, 0.45f, 0.22f));
+    addArch(builder, track, length * 0.86f, Color(0.24f, 0.48f, 0.82f));
+
+    // Roadside props: mixed and clustered so the verge is not a single row.
+    for (f32 arc = 4.0f; arc < length; arc += 12.0f) {
         const int index = track.nearestSampleIndex(arc);
         const TrackSample& sample = samples[static_cast<size_t>(index)];
         const int side = rng.range(0.0f, 1.0f) < 0.5f ? -1 : 1;
-        const f32 distance = wallOffset + rng.range(2.5f, 12.0f);
+        const f32 distance = wallOffset + rng.range(3.0f, 16.0f);
         const Vec3 base = sample.position + sample.right * (distance * static_cast<f32>(side));
         const f32 choice = rng.range(0.0f, 1.0f);
-        const f32 scale = rng.range(0.8f, 1.4f);
-        if (choice < 0.55f) {
+        const f32 scale = rng.range(0.8f, 1.5f);
+        if (choice < 0.58f) {
             addTree(builder, base, scale, rng);
-        } else if (choice < 0.78f) {
+        } else if (choice < 0.76f) {
             addRock(builder, base, scale, rng);
-        } else if (choice < 0.9f) {
+        } else if (choice < 0.86f) {
             const Vec3 direction = normalize(cross(sample.forward, up));
             addFence(builder, base, direction, 3.5f, Color(0.92f, 0.92f, 0.95f));
         } else {
             addSign(builder, base, std::atan2(-sample.forward.x, -sample.forward.z),
                     rng.range(0.0f, 1.0f) < 0.5f ? Color(0.9f, 0.25f, 0.2f)
                                                 : Color(0.2f, 0.6f, 0.95f));
+        }
+        if (rng.range(0.0f, 1.0f) < 0.45f) {
+            const Vec3 back = sample.position +
+                              sample.right * ((distance + rng.range(6.0f, 10.0f)) *
+                                              static_cast<f32>(side));
+            addTree(builder, back, scale * rng.range(0.9f, 1.25f), rng);
         }
     }
 

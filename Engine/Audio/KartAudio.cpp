@@ -36,22 +36,35 @@ const char* shiftId(int gear)
 
 int clampGear(int gear) { return gear < 0 ? 0 : (gear > 6 ? 6 : gear); }
 
+f32 slipFromDrive(const DriveState& drive, f32 brake)
+{
+    if (drive.airborne) return 0.0f;
+
+    f32 slip = 0.0f;
+    if (drive.drifting) {
+        const f32 angle = clampf(std::fabs(drive.driftAngle) / 0.45f, 0.0f, 1.0f);
+        slip = maxf(slip, 0.40f + 0.60f * angle);
+    }
+    if (drive.spinTimer > 0.0f) slip = 1.0f;
+    if (brake > 0.25f) slip = maxf(slip, 0.30f + 0.45f * clampf(brake, 0.0f, 1.0f));
+    // Off-road surfaces rub rather than squeal.
+    if (drive.surface != SurfaceType::Road) slip *= 0.45f;
+    return clampf(slip, 0.0f, 1.0f);
+}
+
 } // namespace
 
 f32 tyreSlipAmount(const KartBody& body, f32 brake)
 {
-    if (body.airborne) return 0.0f;
-
-    f32 slip = 0.0f;
-    if (body.drifting) {
-        const f32 angle = clampf(std::fabs(body.driftAngle) / 0.45f, 0.0f, 1.0f);
-        slip = maxf(slip, 0.40f + 0.60f * angle);
-    }
-    if (body.spinTimer > 0.0f) slip = 1.0f;
-    if (brake > 0.25f) slip = maxf(slip, 0.30f + 0.45f * clampf(brake, 0.0f, 1.0f));
-    // Off-road surfaces rub rather than squeal.
-    if (body.surface != SurfaceType::Road) slip *= 0.45f;
-    return clampf(slip, 0.0f, 1.0f);
+    DriveState drive;
+    drive.forwardSpeed = body.forwardSpeed;
+    drive.driftAngle = body.driftAngle;
+    drive.driftTier = body.driftTier;
+    drive.drifting = body.drifting;
+    drive.airborne = body.airborne;
+    drive.surface = body.surface;
+    drive.spinTimer = body.spinTimer;
+    return slipFromDrive(drive, brake);
 }
 
 void KartAudio::init(AudioSink* sink, const KartAudioTuning& tuning)
@@ -76,6 +89,7 @@ void KartAudio::reset()
     throttleSmooth_ = 0.0f;
     wobblePhase_ = 0.0f;
     tyreVolume_ = 0.0f;
+    windVolume_ = 0.0f;
     engineVolume_ = 0.0f;
     enginePitch_ = 1.0f;
     engineGear_ = -1;
@@ -90,7 +104,7 @@ void KartAudio::reset()
     appliedBuses_ = false;
 
     if (!sink_) return;
-    for (int slot = 0; slot < kFirstOpponentSlot + kMaxOpponentVoices; ++slot) {
+    for (int slot = 0; slot <= kPlayerWindSlot; ++slot) {
         sink_->setLoopVoice(slot, "", 0.0f, 1.0f, 0.0f);
     }
     applyBusVolumes();
@@ -122,6 +136,42 @@ f32 KartAudio::randomSigned()
 
 void KartAudio::update(f32 dt, const Race* race, bool active, f32 throttle, f32 brake)
 {
+    if (!race || race->racers().empty()) {
+        static const std::vector<DriveState> kNoStates;
+        updateFromStates(dt, kNoStates, 0, false, false, 0.0f, 0.0f);
+        return;
+    }
+
+    // Snapshot the racers once: the mix below only needs these numbers, which
+    // is also what lets the replay feed it recorded bodies instead.
+    driveScratch_.clear();
+    driveScratch_.reserve(race->racers().size());
+    for (const Racer& racer : race->racers()) {
+        const KartBody& body = racer.controller.body();
+        DriveState drive;
+        drive.position = body.position;
+        drive.yaw = body.yaw;
+        drive.forwardSpeed = body.forwardSpeed;
+        drive.maxSpeed = maxf(8.0f, racer.physics.maxSpeed);
+        drive.driftAngle = body.driftAngle;
+        drive.driftTier = body.driftTier;
+        drive.drifting = body.drifting;
+        drive.boosting = body.boosting;
+        drive.airborne = body.airborne;
+        drive.finished = racer.finished;
+        drive.surface = body.surface;
+        drive.spinTimer = body.spinTimer;
+        driveScratch_.push_back(drive);
+    }
+
+    const bool racing = race->state() == RaceState::Racing;
+    updateFromStates(dt, driveScratch_, race->playerIndex(), active, racing,
+                     racing ? throttle : 0.0f, racing ? brake : 0.0f);
+}
+
+void KartAudio::updateFromStates(f32 dt, const std::vector<DriveState>& states, int playerIndex,
+                                 bool active, bool racing, f32 throttle, f32 brake)
+{
     if (!sink_) return;
     const f32 frameDt = clampf(dt, 0.0f, 0.1f);
 
@@ -136,24 +186,24 @@ void KartAudio::update(f32 dt, const Race* race, bool active, f32 throttle, f32 
     duck_ = smoothTowards(duck_, duckTarget, tuning_.duckRelease, frameDt);
     applyBusVolumes();
 
-    if (!active || !race || race->racers().empty()) {
-        for (int slot = 0; slot < kFirstOpponentSlot + kMaxOpponentVoices; ++slot) {
+    if (!active || playerIndex < 0 || playerIndex >= static_cast<int>(states.size())) {
+        for (int slot = 0; slot <= kPlayerWindSlot; ++slot) {
             sink_->setLoopVoice(slot, "", 0.0f, 1.0f, 0.0f);
         }
         for (OpponentVoice& voice : opponents_) voice = OpponentVoice();
         rpm_ = 0.0f;
         engineVolume_ = 0.0f;
         tyreVolume_ = 0.0f;
+        windVolume_ = 0.0f;
         engineGear_ = -1;
         debug_ = DebugState();
         debug_.duck = duck_;
         return;
     }
 
-    const bool racing = race->state() == RaceState::Racing;
-    updatePlayer(frameDt, *race, racing ? clampf(throttle, 0.0f, 1.0f) : 0.0f,
+    updatePlayer(frameDt, states, playerIndex, racing ? clampf(throttle, 0.0f, 1.0f) : 0.0f,
                  racing ? clampf(brake, 0.0f, 1.0f) : 0.0f);
-    updateOpponents(*race, racing);
+    updateOpponents(states, playerIndex, racing);
 
     debug_.rpm = rpm_;
     debug_.gear = engineGear_;
@@ -163,15 +213,13 @@ void KartAudio::update(f32 dt, const Race* race, bool active, f32 throttle, f32 
     debug_.duck = duck_;
 }
 
-void KartAudio::updatePlayer(f32 dt, const Race& race, f32 throttle, f32 brake)
+void KartAudio::updatePlayer(f32 dt, const std::vector<DriveState>& drives, int playerIndex,
+                             f32 throttle, f32 brake)
 {
-    const std::vector<Racer>& racers = race.racers();
-    const int playerIndex = race.playerIndex();
-    if (playerIndex < 0 || playerIndex >= static_cast<int>(racers.size())) return;
+    if (playerIndex < 0 || playerIndex >= static_cast<int>(drives.size())) return;
 
-    const Racer& player = racers[static_cast<size_t>(playerIndex)];
-    const KartBody& body = player.controller.body();
-    const f32 maxSpeed = maxf(8.0f, player.physics.maxSpeed);
+    const DriveState& body = drives[static_cast<size_t>(playerIndex)];
+    const f32 maxSpeed = maxf(8.0f, body.maxSpeed);
     const f32 speed = std::fabs(body.forwardSpeed);
     const f32 speedRatio = clampf(speed / maxSpeed, 0.0f, 1.0f);
 
@@ -183,7 +231,9 @@ void KartAudio::updatePlayer(f32 dt, const Race& race, f32 throttle, f32 brake)
         throttleSmooth_, throttle,
         throttle > throttleSmooth_ ? tuning_.engineAttack : tuning_.engineRelease, dt);
 
-    f32 rpmTarget = 0.10f + 0.80f * speedRatio + 0.12f * throttleSmooth_;
+    // Speed dominates the rpm, not throttle: the engine note has to rise and
+    // fall with the kart, otherwise it reads as a static loop.
+    f32 rpmTarget = 0.08f + 0.86f * speedRatio + 0.08f * throttleSmooth_;
     if (body.boosting) rpmTarget += 0.06f;
     if (body.airborne) rpmTarget += 0.04f;
     rpmTarget = clampf(rpmTarget, 0.0f, 1.0f);
@@ -212,7 +262,8 @@ void KartAudio::updatePlayer(f32 dt, const Race& race, f32 throttle, f32 brake)
 
     const f32 within = gear == 0 ? 0.0f : clampf((rpm_ - kBand * gear) / kBand, 0.0f, 1.0f);
     const f32 targetPitch =
-        (gear == 0 ? 0.98f : 0.88f + 0.20f * within) + (body.boosting ? 0.05f : 0.0f);
+        (gear == 0 ? 0.98f : 0.88f + 0.20f * within) +
+        tuning_.engineSpeedPitch * speedRatio + (body.boosting ? 0.05f : 0.0f);
     // Pitch glides across a gear change instead of stepping: the loop
     // crossfade covers the timbre, this covers the rate.
     enginePitch_ = smoothTowards(enginePitch_, targetPitch, 0.06f, dt);
@@ -251,19 +302,30 @@ void KartAudio::updatePlayer(f32 dt, const Race& race, f32 throttle, f32 brake)
     engineGear_ = gear;
 
     // ---- Tyres: drift scrub, brake scrub and spin-outs share one loop --
-    const f32 slip = tyreSlipAmount(body, speedRatio > 0.18f ? brake : 0.0f);
+    const f32 slip = slipFromDrive(body, speedRatio > 0.18f ? brake : 0.0f);
     const f32 speedGate = clampf((speed - 2.0f) / 6.0f, 0.0f, 1.0f);
     const f32 tyreTarget = slip * speedGate * tuning_.tyreVolume;
     tyreVolume_ = smoothTowards(tyreVolume_, tyreTarget,
                                 tyreTarget > tyreVolume_ ? tuning_.tyreAttack : tuning_.tyreRelease, dt);
     const f32 tyrePitch = 0.80f + 0.12f * slip;
     sink_->setLoopVoice(kPlayerTyreSlot, "tyre_loop", tyreVolume_, tyrePitch, 0.0f);
+
+    // ---- Wind rush ------------------------------------------------------
+    // The same "windloop" asset, levelled by speed squared so it stays quiet
+    // at cruising pace and only swells near top speed. A boost adds a spike,
+    // which is the whoosh; the loop then settles back into the new speed.
+    const f32 speedSq = speedRatio * speedRatio;
+    f32 windTarget = clampf(speedSq * tuning_.windVolume, 0.0f, 1.0f);
+    if (body.boosting) windTarget = minf(1.0f, windTarget + 0.32f);
+    if (body.airborne) windTarget *= 0.55f;
+    windVolume_ = smoothTowards(windVolume_, windTarget, tuning_.windAttack, dt);
+    const f32 windPitch = tuning_.windPitchBase + tuning_.windPitchRange * speedRatio +
+                          (body.boosting ? 0.10f : 0.0f);
+    sink_->setLoopVoice(kPlayerWindSlot, "windloop", windVolume_, windPitch, 0.0f);
 }
 
-void KartAudio::updateOpponents(const Race& race, bool racing)
+void KartAudio::updateOpponents(const std::vector<DriveState>& drives, int playerIndex, bool racing)
 {
-    const std::vector<Racer>& racers = race.racers();
-    const int playerIndex = race.playerIndex();
     const int maxVoices = tuning_.opponentVoices < 0
                               ? 0
                               : (tuning_.opponentVoices > kMaxOpponentVoices
@@ -281,16 +343,15 @@ void KartAudio::updateOpponents(const Race& race, bool racing)
     Candidate pool[kCandidatePool];
     int poolCount = 0;
 
-    if (racing && playerIndex >= 0 && playerIndex < static_cast<int>(racers.size())) {
-        const KartBody& player = racers[static_cast<size_t>(playerIndex)].controller.body();
+    if (racing && playerIndex >= 0 && playerIndex < static_cast<int>(drives.size())) {
+        const DriveState& player = drives[static_cast<size_t>(playerIndex)];
         const Vec3 forward(std::sin(player.yaw), 0.0f, std::cos(player.yaw));
         const Vec3 right(std::cos(player.yaw), 0.0f, -std::sin(player.yaw));
         const f32 maxDistance = maxf(1.0f, tuning_.opponentMaxDistance);
 
-        for (int i = 0; i < static_cast<int>(racers.size()) && poolCount < kCandidatePool; ++i) {
+        for (int i = 0; i < static_cast<int>(drives.size()) && poolCount < kCandidatePool; ++i) {
             if (i == playerIndex) continue;
-            const Racer& rival = racers[static_cast<size_t>(i)];
-            const KartBody& body = rival.controller.body();
+            const DriveState& body = drives[static_cast<size_t>(i)];
             const Vec3 offset = body.position - player.position;
             const f32 distance = length(offset);
             // Distance is checked before anything else: a far kart costs one
@@ -305,8 +366,8 @@ void KartAudio::updateOpponents(const Race& race, bool racing)
             const f32 forwardness = dot(direction, forward);
             const f32 behind = lerpf(tuning_.opponentBehindGain, 1.0f, forwardness * 0.5f + 0.5f);
 
-            const f32 rivalTop = maxf(8.0f, rival.physics.maxSpeed);
-            const f32 speedRatio = clampf(std::fabs(body.forwardSpeed) / rivalTop, 0.0f, 1.0f);
+            const f32 speedRatio =
+                clampf(std::fabs(body.forwardSpeed) / maxf(8.0f, body.maxSpeed), 0.0f, 1.0f);
 
             Candidate candidate;
             candidate.racer = i;
@@ -319,7 +380,7 @@ void KartAudio::updateOpponents(const Race& race, bool racing)
                 1.0f + tuning_.opponentPitchVariance *
                            (static_cast<f32>((i * 5) % 7) - 3.0f) / 3.0f;
             candidate.band = speedRatio < 0.45f ? 0 : 1;
-            if (rival.finished) candidate.gain *= 0.6f;
+            if (body.finished) candidate.gain *= 0.6f;
             pool[poolCount++] = candidate;
         }
     }

@@ -10,14 +10,35 @@ namespace ok {
 
 namespace {
 constexpr int kMaxRacers = 8;
-// Start grid: two karts per row, staggered along the opening straight.
+// Start grid: two karts per row, staggered along the opening straight. Rows
+// stay close together so a good launch buys position, not the whole race.
 constexpr f32 kGridStartArc = 10.0f;
-constexpr f32 kGridRowSpacing = 6.0f;
-constexpr f32 kGridLaneOffset = 2.7f;
+constexpr f32 kGridRowSpacing = 4.6f;
+constexpr f32 kGridLaneOffset = 2.45f;
 // Spawn slots must stay at least this far apart, even if the start straight
 // bends enough that two rows would otherwise fold onto each other.
 constexpr f32 kGridMinSeparation = 3.2f;
 constexpr f32 kOffTrackSnapBeyondBarrierMeters = 3.0f;
+// Position-aware item weighting: the leader is offered defence, the back of
+// the field gets the tools to come back. That spread is the main reason an
+// early lead cannot simply be driven away from.
+f32 itemWeightFor(const ItemDef& item, int place, int fieldSize)
+{
+    switch (item.behaviour) {
+    case ItemBehaviour::Shield:
+        return place <= 1 ? 2.6f : (place <= 3 ? 1.5f : 0.7f);
+    case ItemBehaviour::Boost:
+        if (place <= 1) return 0.7f;
+        if (place <= 3) return 1.0f;
+        return place >= fieldSize - 1 ? 2.8f : 1.6f;
+    case ItemBehaviour::Projectile:
+        if (place <= 1) return 0.5f;
+        if (place <= 3) return 0.9f;
+        return place >= fieldSize - 1 ? 1.8f : 1.3f;
+    }
+    return 1.0f;
+}
+
 // Fixed simulation rate and collision multipliers (named for tuning).
 constexpr f32 kSimulationStepSeconds = 1.0f / 60.0f;
 constexpr f32 kRammingImpulseScale = 1.45f;
@@ -45,7 +66,6 @@ bool Race::setup(const ContentRegistry& content, const TrackDef& trackDef, const
     projectiles_.clear();
     events_.clear();
     events_.reserve(32);
-    itemCursor_ = 0;
     items_ = &content.items();
     itemUseCounts_.assign(items_->size(), 0);
     finishedCount_ = 0;
@@ -117,12 +137,14 @@ bool Race::setup(const ContentRegistry& content, const TrackDef& trackDef, const
             racer.aiSkill = character->aiSkill;
             racer.aiAggression = character->aiAggression;
             // Compress skill differences so the pack stays close and competitive.
-            racer.physics.maxSpeed *= 1.0f - (1.0f - racer.aiSkill) * 0.55f;
-            racer.physics.acceleration *= 1.0f - (1.0f - racer.aiSkill) * 0.4f;
+            racer.physics.maxSpeed *= 1.0f - (1.0f - racer.aiSkill) * 0.42f;
+            racer.physics.acceleration *= 1.0f - (1.0f - racer.aiSkill) * 0.30f;
             const f32 difficulty = clampf(config_.aiDifficulty, 0.75f, 1.25f);
             racer.physics.maxSpeed *= difficulty;
             racer.physics.acceleration *= difficulty;
-            racer.aiAggression *= difficulty;
+            // Aggression drives passing, defending and item use, so a small
+            // lift here makes the field attack more without extra top speed.
+            racer.aiAggression = clampf(racer.aiAggression * difficulty * 1.06f, 0.70f, 1.45f);
             // Spread the field across the road so it does not drive as one train.
             racer.aiLane = (static_cast<f32>(i % 3) - 1.0f) * 1.6f;
             const f32 variety = static_cast<f32>((i * 37) % 11) / 10.0f;
@@ -426,6 +448,11 @@ void Race::updateProgress(Racer& racer)
     // gate through the wrapped distance, which let a player back over the line
     // and re-cross it to collect free laps.
     if (forwardDistance > 0.0f) {
+        // A respawn, a wall push or a spin can leave a kart a few metres past a
+        // gate it never technically crossed. Without a little slack that one
+        // moment blocks every later gate and silently costs a whole lap, so a
+        // gate just behind the kart counts too.
+        constexpr f32 kGateSlack = 45.0f;
         while (racer.checkpointIndex < checkpointCount) {
             const f32 checkpointArc =
                 (static_cast<f32>(racer.checkpointIndex + 1) /
@@ -433,7 +460,10 @@ void Race::updateProgress(Racer& racer)
                 length;
             f32 distanceToCheckpoint = checkpointArc - racer.prevArc;
             if (distanceToCheckpoint < 0.0f) distanceToCheckpoint += length;
-            if (forwardDistance + 0.05f >= distanceToCheckpoint) {
+            const f32 pastBy = arc > checkpointArc ? arc - checkpointArc
+                                                   : arc + length - checkpointArc;
+            if (forwardDistance + 0.05f >= distanceToCheckpoint ||
+                (pastBy > 0.0f && pastBy <= kGateSlack)) {
                 ++racer.checkpointIndex;
             } else {
                 break;
@@ -675,7 +705,7 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
     const f32 scan = clampf(18.0f + speed * 1.8f, 18.0f, 72.0f);
     const f32 gripYaw = def.steerRate * (1.0f - def.highSpeedSteer * 0.5f);
     const f32 driftYaw = def.driftSteerRate * 0.68f;
-    const f32 brakeDecel = maxf(5.0f, def.braking * 0.55f);
+    const f32 brakeDecel = maxf(5.0f, def.braking * 0.62f);
 
     f32 strongest = track_.signedCurvatureAt(racer.arc + 3.0f);
     f32 strongestAt = 3.0f;    // metres ahead where it peaks
@@ -711,7 +741,7 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
         if (std::fabs(track_.signedCurvatureAt(racer.arc + d)) < 0.020f) break;
         cornerLength += 2.0f;
     }
-    const bool driftCorner = std::fabs(strongest) > 0.026f && cornerLength > 9.0f;
+    const bool driftCorner = std::fabs(strongest) > 0.023f && cornerLength > 9.0f;
     const f32 cornerSign = signf(strongest);
 
     // ---- speed plan ----------------------------------------------------
@@ -719,27 +749,39 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
     // the kart's own steering authority, with the drift bonus available on a
     // long bend, and brake early enough (v^2 = vc^2 + 2 a s) to arrive at
     // corner speed instead of scrubbing it off in the middle.
-    f32 speedLimit = maxSpeed * (0.99f + 0.03f * racer.aiAggression);
+    f32 speedLimit = maxSpeed * (1.00f + 0.04f * racer.aiAggression);
     for (f32 d = 3.0f; d <= scan; d += 2.0f) {
         const f32 c = track_.signedCurvatureAt(racer.arc + d);
         const f32 radius = 1.0f / maxf(std::fabs(c), 0.004f);
         const f32 yaw = (driftCorner && d < 30.0f) ? driftYaw : gripYaw * 0.88f;
-        const f32 cornerSpeed = clampf(yaw * radius * 0.90f, 7.0f, maxSpeed);
+        const f32 cornerSpeed = clampf(yaw * radius * 0.94f, 7.0f, maxSpeed);
         const f32 allowed = std::sqrt(cornerSpeed * cornerSpeed +
                                       2.0f * brakeDecel * maxf(0.0f, d - 2.0f));
         speedLimit = minf(speedLimit, allowed);
     }
 
-    // Mario Kart keeps the field close without making the leader feel
-    // scripted: a mild pull when behind, a mild easing when far ahead.
-    if (playerIndex_ >= 0 && playerIndex_ < static_cast<int>(racers_.size())) {
-        const f32 relative = racer.progress - racers_[static_cast<size_t>(playerIndex_)].progress;
-        if (relative > 260.0f) speedLimit *= 0.95f;
-        else if (relative < -90.0f) speedLimit *= 1.08f;
-    }
+    // ---- catch-up: the race should be decided late, not on the grid -----
+    // Gap is measured in metres of lap progress, so a kart that has just been
+    // passed still gets a nudge to fight back. Trailing karts gain up to 15%
+    // top speed, a runaway leader eases by up to 5%. Both are capped and
+    // gentle: the pack closes up, nobody teleports.
     f32 leaderProgress = 0.0f;
-    for (const Racer& other : racers_) leaderProgress = maxf(leaderProgress, other.progress);
-    speedLimit *= 1.0f + clampf((leaderProgress - racer.progress) / 500.0f, 0.0f, 0.15f);
+    f32 fieldProgress = 0.0f;
+    for (const Racer& other : racers_) {
+        leaderProgress = maxf(leaderProgress, other.progress);
+        fieldProgress += other.progress;
+    }
+    fieldProgress /= static_cast<f32>(racers_.size());
+    const f32 gapToLeader = maxf(0.0f, leaderProgress - racer.progress);
+    const f32 leadOverField = maxf(0.0f, racer.progress - fieldProgress);
+    const f32 catchUp = clampf(gapToLeader / 600.0f, 0.0f, 0.15f);
+    const f32 easing = clampf((leadOverField - 70.0f) / 700.0f, 0.0f, 0.05f);
+    speedLimit *= 1.0f + catchUp - easing;
+
+    // Everyone still in the fight pushes on the final lap, which keeps the
+    // result open until the last sector instead of the last grid slot.
+    const bool finalLap = racer.lap >= config_.laps;
+    if (finalLap) speedLimit *= 1.025f;
 
     // ---- racing line ---------------------------------------------------
     f32 lane = racer.aiLane;
@@ -857,8 +899,10 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
             lane = lerpf(lane, lateral * 0.6f, 0.5f);
             draftBonus = maxf(draftBonus, 1.03f);
         } else if (ahead > 0.0f && std::fabs(lateral) < 2.4f && distance < 5.0f) {
-            // Too close to pass cleanly: do not rear-end the rival.
-            speedLimit = minf(speedLimit, rivalAheadSpeed * 0.94f);
+            // Too close to pass cleanly: do not rear-end the rival. Aggressive
+            // racers accept a light bump instead of braking out of the tow.
+            const f32 followGap = racer.aiAggression > 1.05f ? 0.995f : 0.94f;
+            speedLimit = minf(speedLimit, rivalAheadSpeed * followGap);
         }
     }
     speedLimit *= draftBonus;
@@ -868,8 +912,9 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
         const bool safeToPass = std::fabs(strongest) < 0.040f || strongestAt > 18.0f ||
                                 rivalAheadDist > 7.0f;
         // Patience controls how long a racer sits behind before committing.
-        const bool wantsPass = racer.aiRisk > 0.22f && rivalAheadDist < 18.0f &&
-                               (urgency > racer.aiPatience * 0.35f || racer.aiRisk > 0.65f);
+        const bool wantsPass = racer.aiRisk > 0.15f && rivalAheadDist < 18.0f &&
+                               (urgency > racer.aiPatience * 0.35f || racer.aiRisk > 0.55f ||
+                                finalLap);
         if (safeToPass && wantsPass && speed > rivalAheadSpeed * 0.86f) {
             f32 side = rivalAheadLat >= 0.0f ? -1.0f : 1.0f;
             if (std::fabs(rivalAheadLat) < 0.35f) {
@@ -880,9 +925,13 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
                 if (racer.aiRisk > 0.70f) side = -side;
             }
             lane += side * (2.0f + 1.1f * racer.aiRisk) * urgency;
-            speedLimit = maxf(speedLimit, rivalAheadSpeed * 1.02f);
+            speedLimit = maxf(speedLimit, rivalAheadSpeed * 1.05f);
         } else if (rivalAheadDist < 4.5f) {
-            speedLimit = minf(speedLimit, rivalAheadSpeed * 0.92f);
+            // An aggressive racer lifts less and leans on the rival instead of
+            // backing off; a calm one gives room. That difference reads as
+            // personality rather than a single shared AI script.
+            const f32 followGap = racer.aiAggression > 1.05f ? 0.99f : 0.92f;
+            speedLimit = minf(speedLimit, rivalAheadSpeed * followGap);
         }
     }
 
@@ -940,7 +989,9 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
     speedLimit *= surfaceLimit;
 
     // ---- steering ------------------------------------------------------
-    const f32 lookahead = 6.0f + speed * 0.5f;
+    // Tight corners need a shorter aim point: a long lookahead cuts the apex
+    // and drives the kart into the inside wall of a hairpin.
+    const f32 lookahead = (6.0f + speed * 0.5f) * (1.0f - 0.42f * cornerStrength);
     const f32 targetArc = racer.arc + lookahead;
     const Vec3 target = track_.pointAt(targetArc) + track_.rightAt(targetArc) * lane;
     const Vec3 toTarget = target - body.position;
@@ -967,9 +1018,14 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
     // replay identically.
     const f32 difficulty = clampf(config_.aiDifficulty, 0.75f, 1.25f);
     const f32 mistake =
-        maxf(0.0f, (1.04f - racer.aiSkill) * 1.4f + (1.0f - difficulty) * 0.40f);
+        maxf(0.0f, (1.02f - racer.aiSkill) * 1.15f + (1.0f - difficulty) * 0.55f);
     const f32 wobble = std::sin(racer.aiNoisePhase * 1.9f + racer.aiNoisePhase * 0.37f);
     steerCommand += wobble * mistake * 0.6f;
+    // Humans never hold a mathematically perfect line. A slow, deterministic
+    // wander keeps the field from looking like it is on rails without making a
+    // skilled racer miss the apex.
+    const f32 wander = std::sin(racer.aiNoisePhase * 0.61f + racer.aiNoisePhase * 0.17f);
+    steerCommand += wander * 0.035f * (1.0f - racer.aiSkill * 0.5f);
 
     const f32 steerTarget = clampf(steerCommand, -1.0f, 1.0f);
     racer.aiSteer = lerpf(racer.aiSteer, steerTarget, clampf(dt * 10.0f, 0.0f, 1.0f));
@@ -986,6 +1042,10 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
         input.throttle = 0.55f;
     } else {
         input.throttle = 1.0f;
+        // Occasional lift on a straight: reads as a human easing off, and it
+        // also keeps slipstream battles from being a pure throttle contest.
+        const f32 liftWave = std::sin(racer.aiNoisePhase * 0.83f + 1.7f);
+        if (liftWave > 0.988f && std::fabs(strongest) < 0.012f) input.throttle *= 0.72f;
     }
 
     // ---- drift plan ----------------------------------------------------
@@ -1000,7 +1060,7 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
         // into the exit is what used to run karts onto the grass.
         const bool overcooked = error * static_cast<f32>(body.driftDirection) < -0.05f;
         const bool cornerOver = !turningThisWay || overcooked || strongestAt > 30.0f ||
-                                speed < 7.0f || racer.aiDriftHold > 1.3f;
+                                speed < 7.0f || racer.aiDriftHold > 1.5f;
         if (cornerOver) {
             input.drift = false;  // release fires the charged boost
             racer.aiDriftCooldown = 0.8f + (1.2f - racer.aiDriftBias) * 0.8f;
@@ -1018,7 +1078,7 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
         }
     } else {
         racer.aiDriftHold = 0.0f;
-        const bool cornerSoon = driftCorner && strongestAt < 16.0f;
+        const bool cornerSoon = driftCorner && strongestAt < 20.0f;
         const bool turningThisWay = signf(error) == cornerSign && std::fabs(error) > 0.03f;
         if (cornerSoon && turningThisWay && speed > 10.0f && racer.aiDriftCooldown <= 0.0f) {
             input.drift = true;
@@ -1072,13 +1132,31 @@ void Race::updateItemBoxes(f32 dt)
             const f32 dx = position.x - center.x;
             const f32 dz = position.z - center.z;
             if (dx * dx + dz * dz > 2.4f * 2.4f) continue;
-            racer.heldItem = &(*items_)[static_cast<size_t>(itemCursor_) % items_->size()];
-            ++itemCursor_;
+            const ItemDef* rolled = rollItem(racer);
+            if (!rolled) break;
+            racer.heldItem = rolled;
             box.active = false;
             box.respawnTimer = 6.0f;
             break;
         }
     }
+}
+
+const ItemDef* Race::rollItem(const Racer& racer)
+{
+    if (!items_ || items_->empty()) return nullptr;
+    const int fieldSize = static_cast<int>(racers_.size());
+    const int place = racer.place > 0 ? racer.place : fieldSize;
+    f32 total = 0.0f;
+    for (const ItemDef& item : *items_) total += itemWeightFor(item, place, fieldSize);
+    if (total <= 0.0f) return &items_->front();
+    // Deterministic roll: the same race always deals the same boxes.
+    f32 roll = (static_cast<f32>(nextGridRandom() % 10000u) / 10000.0f) * total;
+    for (const ItemDef& item : *items_) {
+        roll -= itemWeightFor(item, place, fieldSize);
+        if (roll <= 0.0f) return &item;
+    }
+    return &items_->back();
 }
 
 void Race::updateProjectiles(f32 dt)
@@ -1248,8 +1326,8 @@ bool Race::aiWantsItem(const Racer& racer, bool& backwards) const
 
     // Projectile: prefer a clean forward shot. If a rival is closing from
     // behind, fire backwards rather than wasting the item.
-    if (bestAhead < 34.0f + 6.0f * aggression) return true;
-    if (bestBehind < 14.0f + 4.0f * risk) {
+    if (bestAhead < 40.0f + 8.0f * aggression) return true;
+    if (bestBehind < 16.0f + 5.0f * risk) {
         backwards = true;
         return true;
     }

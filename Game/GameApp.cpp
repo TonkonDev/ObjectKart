@@ -21,6 +21,8 @@ namespace ok {
 namespace {
 constexpr f32 kItemPressBufferSeconds = 0.35f;
 constexpr f32 kItemHoldBackwardsSeconds = 1.0f;
+// Seconds of full kart state kept for the results replay.
+constexpr f32 kReplayWindowSeconds = 6.0f;
 } // namespace
 
 namespace {
@@ -33,7 +35,7 @@ const Color kPanelBorder(0.35f, 0.62f, 0.95f, 0.9f);
 const Color kBackground(0.06f, 0.08f, 0.13f);
 
 const char* kDifficultyNames[] = {"EASY", "NORMAL", "HARD"};
-const f32 kDifficultyScales[] = {0.90f, 1.0f, 1.08f};
+const f32 kDifficultyScales[] = {0.90f, 1.04f, 1.08f};
 
 const char* difficultyName(int index)
 {
@@ -255,6 +257,10 @@ void GameApp::update(f32 dt)
     if (input.toggleDebugPressed) showOverlay_ = !showOverlay_;
     if (input.quitRequested) quit_ = true;
 
+    // Free-running clock for menu and replay animation. Clamped so a hitch
+    // cannot make the menu jump.
+    uiTime_ += minf(dt, 0.1f);
+
     switch (state_) {
     case State::MainMenu: updateMenu(); break;
     case State::CharacterSelect: updateCharacterSelect(); break;
@@ -268,8 +274,17 @@ void GameApp::update(f32 dt)
     const InputState& drivingInput = platform_->input();
     const bool raceAudioActive = (state_ == State::Race && !paused_) ||
                                  (state_ == State::Results && replayActive_);
-    kartAudio_.update(dt, race_.get(), raceAudioActive,
-                      drivingInput.throttle, drivingInput.brake);
+    const bool replayAudio = state_ == State::Results && replayActive_ &&
+                             !replayAudioStates_.empty();
+    if (replayAudio) {
+        // Follow the replay, not the simulation: the race behind the results
+        // screen is over, so its engines are silent and parked.
+        kartAudio_.updateFromStates(dt, replayAudioStates_,
+                                    race_ ? race_->playerIndex() : 0, true, true, 0.0f, 0.0f);
+    } else {
+        kartAudio_.update(dt, race_.get(), raceAudioActive,
+                          drivingInput.throttle, drivingInput.brake);
+    }
 
     const auto end = std::chrono::high_resolution_clock::now();
     updateMs_ = std::chrono::duration<f32, std::milli>(end - start).count();
@@ -399,11 +414,11 @@ void GameApp::updateSettings()
         break;
     case 5:
         if (input.leftPressed) {
-            cameraDistance_ = maxf(5.0f, cameraDistance_ - 0.6f);
+            cameraDistance_ = maxf(3.0f, cameraDistance_ - 0.6f);
             changed = true;
         }
         if (input.rightPressed) {
-            cameraDistance_ = minf(13.0f, cameraDistance_ + 0.6f);
+            cameraDistance_ = minf(9.0f, cameraDistance_ + 0.6f);
             changed = true;
         }
         break;
@@ -556,8 +571,11 @@ bool GameApp::startRace()
         const size_t estimate = static_cast<size_t>(
             (static_cast<f32>(laps) * t.length() / (avgSpeed * dt)) + 128.0f);
         ghostRecording_.reserve(estimate);
+        // The replay only keeps its rolling window, so it does not need a
+        // whole-race reservation (a full body per sample would be megabytes).
+        const size_t replayEstimate = static_cast<size_t>(kReplayWindowSeconds / dt) + 16;
         kartReplayRecording_.assign(race_->racers().size(), {});
-        for (auto& v : kartReplayRecording_) v.reserve(estimate);
+        for (auto& v : kartReplayRecording_) v.reserve(replayEstimate);
     }
     ghostSamples_.clear();
     ghostSaved_ = false;
@@ -781,23 +799,29 @@ void GameApp::updateRace(f32 dt)
             ghostRecording_.push_back(sample);
         }
         // Record per-kart samples so the replay can animate the whole field,
-        // not just the player.
+        // not just the player. The full body is kept: drift, boost and surface
+        // are what let the replay draw its effects and drive the audio mix.
         if (kartReplayRecording_.size() != racers.size())
             kartReplayRecording_.assign(racers.size(), {});
         const f32 now = race_->raceTime();
         for (size_t i = 0; i < racers.size(); ++i) {
-            GhostSample s;
+            ReplaySample s;
             s.time = now;
-            s.position = racers[i].controller.body().position;
-            s.yaw = racers[i].controller.body().yaw;
+            s.body = racers[i].controller.body();
             kartReplayRecording_[i].push_back(s);
         }
-        // Keep a rolling window of the last ~6 seconds to bound memory.
-        const f32 cutoff = now - 6.0f;
+        // Keep a rolling window of the last few seconds to bound memory.
+        const f32 cutoff = now - kReplayWindowSeconds;
         for (auto& v : kartReplayRecording_) {
             while (!v.empty() && v.front().time < cutoff) v.erase(v.begin());
         }
     }
+
+    // One copy of the kart bodies feeds the tyre marks and the continuous
+    // effects; the replay reuses the same code with its recorded bodies.
+    effectBodies_.clear();
+    effectBodies_.reserve(race_->racers().size());
+    for (const Racer& racer : race_->racers()) effectBodies_.push_back(racer.controller.body());
 
     particles_.update(dt);
 
@@ -805,22 +829,7 @@ void GameApp::updateRace(f32 dt)
     // slide. Airborne or stationary karts break the trail instead of drawing a
     // line into the sky.
     skidMarks_.update(dt);
-    {
-        const std::vector<Racer>& skidRacers = race_->racers();
-        for (size_t i = 0; i < skidRacers.size(); ++i) {
-            const KartBody& body = skidRacers[i].controller.body();
-            const bool sliding = body.drifting && !body.airborne &&
-                                 std::fabs(body.forwardSpeed) > 6.0f;
-            const Vec3 forward(std::sin(body.yaw), 0.0f, std::cos(body.yaw));
-            const Vec3 right(std::cos(body.yaw), 0.0f, -std::sin(body.yaw));
-            for (int side = -1; side <= 1; side += 2) {
-                const Vec3 wheel = body.position - forward * 0.78f +
-                                   right * (static_cast<f32>(side) * 0.62f);
-                skidMarks_.trackWheel(static_cast<int>(i) * 2 + (side > 0 ? 1 : 0), wheel,
-                                      sliding);
-            }
-        }
-    }
+    trackSkidMarks(effectBodies_);
 
     emitRaceEffects(dt);
     updateCamera(dt, false);
@@ -926,12 +935,17 @@ void GameApp::updateCamera(f32 dt, bool snap)
     cameraBank_ = snap ? bankTarget : lerpf(cameraBank_, bankTarget, 1.0f - std::exp(-4.5f * dt));
 
     const f32 distance =
-        cameraDistance_ + speedRatio * 1.4f + (body.boosting ? 0.9f : 0.0f) + lookBehindBlend_ * 1.4f;
+        cameraDistance_ + speedRatio * 1.1f + (body.boosting ? 0.7f : 0.0f) + lookBehindBlend_ * 1.4f;
     const Vec3 focus = cameraFocus_ + Vec3(0.0f, 0.85f, 0.0f);
+    // Height and look-ahead scale with the follow distance. A close camera that
+    // kept the old 3.35 m height looked straight down at the kart and hid the
+    // road; scaling them keeps the same framing at 5 m as at 11 m.
+    const f32 eyeHeight = 1.05f + distance * 0.21f + speedRatio * 0.22f;
     const Vec3 desiredEye = focus - camForward * distance +
-                            Vec3(0.0f, 3.35f + speedRatio * 0.30f, 0.0f) + camRight * cameraBank_;
+                            Vec3(0.0f, eyeHeight, 0.0f) + camRight * cameraBank_;
     const Vec3 desiredTarget =
-        focus + camForward * (5.6f + speedRatio * 2.8f) + Vec3(0.0f, 1.2f, 0.0f);
+        focus + camForward * (2.6f + distance * 0.34f + speedRatio * 2.0f) +
+        Vec3(0.0f, 0.95f, 0.0f);
 
     if (snap) {
         camera_.eye = desiredEye;
@@ -955,9 +969,15 @@ void GameApp::updateCamera(f32 dt, bool snap)
                            ? static_cast<f32>(renderer_->width()) /
                                  static_cast<f32>(renderer_->height())
                            : 1.7778f;
+    // Punch decay happens here, once per frame, so the kick is independent of
+    // how the event was raised.
+    const f32 punchDt = maxf(dt, 0.0f);
+    boostFovPunch_ = maxf(0.0f, boostFovPunch_ - punchDt * 3.4f);
+    hitFovPunch_ = maxf(0.0f, hitFovPunch_ - punchDt * 2.4f);
     const f32 targetFov =
-        57.0f + speedRatio * 6.0f + (body.boosting ? 6.5f : 0.0f) +
-        (body.drifting ? 2.5f : 0.0f) + lookBehindBlend_ * 3.0f;
+        57.0f + speedRatio * 4.0f + (body.boosting ? 4.0f : 0.0f) +
+        (body.drifting ? 1.5f : 0.0f) + lookBehindBlend_ * 3.0f +
+        boostFovPunch_ * 5.0f + hitFovPunch_ * 3.0f;
     cameraFov_ = snap ? targetFov : lerpf(cameraFov_, targetFov, 1.0f - std::exp(-4.0f * dt));
     camera_.setPerspective(deg2rad(cameraFov_), aspect, 0.2f, 500.0f);
     renderer_->setCamera(camera_.view, camera_.projection, camera_.eye);
@@ -977,6 +997,7 @@ void GameApp::updateReplayCamera(f32 dt)
         return;
     }
 
+    const f32 previousReplayTime = replayTime_;
     replayTime_ += dt;
     replayAngleTimer_ += dt;
     if (replayAngleTimer_ >= 4.0f) {
@@ -992,6 +1013,13 @@ void GameApp::updateReplayCamera(f32 dt)
         replayAngleTimer_ = 0.0f;
         if (replayAngleIndex_ == 0) replayActive_ = false;
         if (!replayActive_) return;
+    }
+
+    if (replayTime_ < previousReplayTime) {
+        // The replay looped back to its start: drop the trails so nothing is
+        // drawn straight across the jump.
+        particles_.clear();
+        skidMarks_.clear();
     }
 
     // Sample ghost recording at replayTime_ (binary search, O(log n)).
@@ -1039,31 +1067,42 @@ void GameApp::updateReplayCamera(f32 dt)
     camera_.setPerspective(deg2rad(60.0f), aspect, 0.2f, 500.0f);
     renderer_->setCamera(camera_.view, camera_.projection, camera_.eye);
 
-    // Sample per-kart replay positions (interpolated) for the whole field.
+    // Sample every recorded body (interpolated) for the whole field.
     if (!kartReplayRecording_.empty()) {
-        if (replayKartPosition_.size() != kartReplayRecording_.size())
-            replayKartPosition_.assign(kartReplayRecording_.size(), Vec3(0.0f, 0.0f, 0.0f));
-        if (replayKartYaw_.size() != kartReplayRecording_.size())
-            replayKartYaw_.assign(kartReplayRecording_.size(), 0.0f);
+        if (replayBodies_.size() != kartReplayRecording_.size())
+            replayBodies_.assign(kartReplayRecording_.size(), KartBody());
         for (size_t i = 0; i < kartReplayRecording_.size(); ++i) {
             const auto& rec = kartReplayRecording_[i];
             if (rec.empty()) continue;
             auto rit = std::lower_bound(rec.begin(), rec.end(), replayTime_,
-                                        [](const GhostSample& s, f32 v) { return s.time < v; });
+                                        [](const ReplaySample& s, f32 v) { return s.time < v; });
             size_t idx = (rit == rec.begin()) ? 0 : static_cast<size_t>(rit - rec.begin()) - 1;
             if (idx + 1 >= rec.size() && rec.size() > 1) idx = rec.size() - 2;
-            if (idx + 1 < rec.size()) {
-                const GhostSample& a = rec[idx];
-                const GhostSample& b = rec[idx + 1];
-                const f32 span = b.time - a.time;
-                const f32 frac = span > 0.0001f ? (replayTime_ - a.time) / span : 0.0f;
-                const f32 f = clampf(frac, 0.0f, 1.0f);
-                replayKartPosition_[i] = a.position + (b.position - a.position) * f;
-                replayKartYaw_[i] = lerpAngle(a.yaw, b.yaw, f);
-            } else {
-                replayKartPosition_[i] = rec.back().position;
-                replayKartYaw_[i] = rec.back().yaw;
+            const ReplaySample* a = &rec[idx];
+            const ReplaySample* b = (idx + 1 < rec.size()) ? &rec[idx + 1] : a;
+            f32 f = 0.0f;
+            if (b != a) {
+                const f32 span = b->time - a->time;
+                const f32 frac = span > 0.0001f ? (replayTime_ - a->time) / span : 0.0f;
+                f = clampf(frac, 0.0f, 1.0f);
             }
+            // Discrete state (drifting, boost tier, surface) comes from the
+            // nearer sample; numbers that move every frame are interpolated so
+            // the replay never steps.
+            KartBody bodyOut = f < 0.5f ? a->body : b->body;
+            bodyOut.position = a->body.position + (b->body.position - a->body.position) * f;
+            bodyOut.yaw = lerpAngle(a->body.yaw, b->body.yaw, f);
+            bodyOut.forwardSpeed = lerpf(a->body.forwardSpeed, b->body.forwardSpeed, f);
+            bodyOut.lateralSpeed = lerpf(a->body.lateralSpeed, b->body.lateralSpeed, f);
+            bodyOut.driftAngle = lerpf(a->body.driftAngle, b->body.driftAngle, f);
+            bodyOut.driftCharge = lerpf(a->body.driftCharge, b->body.driftCharge, f);
+            bodyOut.steerVisual = lerpf(a->body.steerVisual, b->body.steerVisual, f);
+            bodyOut.bodyLean = lerpf(a->body.bodyLean, b->body.bodyLean, f);
+            bodyOut.bodyPitch = lerpf(a->body.bodyPitch, b->body.bodyPitch, f);
+            bodyOut.wheelSpin = lerpf(a->body.wheelSpin, b->body.wheelSpin, f);
+            bodyOut.verticalVelocity = lerpf(a->body.verticalVelocity, b->body.verticalVelocity, f);
+            bodyOut.boostTimer = lerpf(a->body.boostTimer, b->body.boostTimer, f);
+            replayBodies_[i] = bodyOut;
         }
     }
 }
@@ -1084,9 +1123,12 @@ void GameApp::emitRaceEffects(f32 dt)
     for (const RaceEvent& event : race_->events()) {
         switch (event.kind) {
         case RaceEventKind::Boost:
-            // The boost reads through the engine itself (higher rpm, slightly
-            // more level). No extra whoosh: the old cue was a synth sweep.
-            if (event.racer == playerIndex) shakeCamera(0.30f);
+            // The boost reads through the engine and the wind loop (both are
+            // speed driven), plus a short FOV punch so the release is felt.
+            if (event.racer == playerIndex) {
+                shakeCamera(0.30f);
+                boostFovPunch_ = 1.0f;
+            }
             for (int i = 0; i < 8; ++i) {
                 Particle p;
                 p.position = event.position + Vec3((random01() - 0.5f) * 0.8f,
@@ -1166,6 +1208,7 @@ void GameApp::emitRaceEffects(f32 dt)
         case RaceEventKind::SpinOut: {
             if (event.racer == playerIndex) {
                 shakeCamera(0.7f);
+                hitFovPunch_ = 1.0f;
                 kartAudio_.impact(0.9f);
             }
             for (int i = 0; i < 16; ++i) {
@@ -1184,6 +1227,7 @@ void GameApp::emitRaceEffects(f32 dt)
         case RaceEventKind::ItemHit: {
             if (event.racer == playerIndex) {
                 shakeCamera(0.55f);
+                hitFovPunch_ = 1.0f;
                 kartAudio_.impact(0.55f);
             }
             for (int i = 0; i < 10; ++i) {
@@ -1202,6 +1246,42 @@ void GameApp::emitRaceEffects(f32 dt)
         }
     }
     race_->clearEvents();
+
+    // The continuous half runs off a plain body list so the results replay can
+    // reuse it with its recorded bodies.
+    emitDrivingEffects(dt, effectBodies_, playerIndex, false);
+}
+
+void GameApp::trackSkidMarks(const std::vector<KartBody>& bodies)
+{
+    // Both rear wheels of every kart leave rubber while the tyres slide.
+    // Airborne or stationary karts break the trail instead of drawing a line
+    // into the sky.
+    for (size_t i = 0; i < bodies.size(); ++i) {
+        const KartBody& body = bodies[i];
+        const bool sliding = body.drifting && !body.airborne &&
+                             std::fabs(body.forwardSpeed) > 6.0f;
+        const Vec3 forward(std::sin(body.yaw), 0.0f, std::cos(body.yaw));
+        const Vec3 right(std::cos(body.yaw), 0.0f, -std::sin(body.yaw));
+        for (int side = -1; side <= 1; side += 2) {
+            const Vec3 wheel = body.position - forward * 0.78f +
+                               right * (static_cast<f32>(side) * 0.62f);
+            skidMarks_.trackWheel(static_cast<int>(i) * 2 + (side > 0 ? 1 : 0), wheel, sliding);
+        }
+    }
+}
+
+void GameApp::updateReplayEffects(f32 dt)
+{
+    if (!race_ || replayBodies_.empty()) return;
+    emitDrivingEffects(dt, replayBodies_, race_->playerIndex(), true);
+}
+
+void GameApp::emitDrivingEffects(f32 dt, const std::vector<KartBody>& bodies, int playerIndex,
+                                 bool replay)
+{
+    if (bodies.empty()) return;
+    if (playerIndex < 0 || playerIndex >= static_cast<int>(bodies.size())) return;
 
     auto emitDriftSmoke = [&](const KartBody& body, bool forced) {
         if (!body.drifting || body.airborne || std::fabs(body.forwardSpeed) < 7.0f) return;
@@ -1227,7 +1307,7 @@ void GameApp::emitRaceEffects(f32 dt)
         }
     };
 
-    const KartBody& playerBody = racers[static_cast<size_t>(playerIndex)].controller.body();
+    const KartBody& playerBody = bodies[static_cast<size_t>(playerIndex)];
     smokeTimer_ += dt;
     flameTimer_ += dt;
 
@@ -1270,7 +1350,8 @@ void GameApp::emitRaceEffects(f32 dt)
         // drift no longer fires a screech on a fixed beat. Only the start
         // keeps a small camera kick.
         if (!playerBody.drifting) lastDriftTier_ = 0;
-        if (playerBody.drifting && !wasDrifting_) shakeCamera(0.14f);
+        // Shake belongs to the chase camera; the replay owns its own framing.
+        if (!replay && playerBody.drifting && !wasDrifting_) shakeCamera(0.14f);
         wasDrifting_ = playerBody.drifting;
         if (!playerBody.airborne && std::fabs(playerBody.forwardSpeed) > 5.0f &&
             (playerBody.surface == SurfaceType::Grass ||
@@ -1290,9 +1371,9 @@ void GameApp::emitRaceEffects(f32 dt)
     }
 
     // Rival karts get lighter effects, only when close enough to be seen.
-    for (size_t i = 0; i < racers.size(); ++i) {
+    for (size_t i = 0; i < bodies.size(); ++i) {
         if (static_cast<int>(i) == playerIndex) continue;
-        const KartBody& body = racers[i].controller.body();
+        const KartBody& body = bodies[i];
         if (lengthSq(body.position - playerBody.position) > 70.0f * 70.0f) continue;
         emitDriftSmoke(body, false);
     }
@@ -1317,9 +1398,9 @@ void GameApp::emitRaceEffects(f32 dt)
             particles_.emit(p);
         };
         emitFlames(playerBody);
-        for (size_t i = 0; i < racers.size(); ++i) {
+        for (size_t i = 0; i < bodies.size(); ++i) {
             if (static_cast<int>(i) == playerIndex) continue;
-            const KartBody& body = racers[i].controller.body();
+            const KartBody& body = bodies[i];
             if (lengthSq(body.position - playerBody.position) > 55.0f * 55.0f) continue;
             emitFlames(body);
         }
@@ -1339,7 +1420,8 @@ void GameApp::loadSettings()
     musicVolume_ = clampf(json.getNumber("musicVolume", musicVolume_), 0.0f, 1.0f);
     sfxVolume_ = clampf(json.getNumber("sfxVolume", sfxVolume_), 0.0f, 1.0f);
     engineVolume_ = clampf(json.getNumber("engineVolume", engineVolume_), 0.0f, 1.0f);
-    cameraDistance_ = json.getNumber("cameraDistance", cameraDistance_);
+    // Clamp on load too: an older settings file may hold the old 11 m distance.
+    cameraDistance_ = clampf(json.getNumber("cameraDistance", cameraDistance_), 3.0f, 9.0f);
     lapSetting_ = json.getInt("laps", lapSetting_);
     if (lapSetting_ < 1) lapSetting_ = 1;
     if (lapSetting_ > 9) lapSetting_ = 9;
@@ -1517,25 +1599,45 @@ void GameApp::updateResults(f32 dt)
 {
     const InputState& input = platform_->input();
     if (replayActive_) {
-        updateReplayCamera(dt > 0.0f ? dt : (1.0f / 60.0f));
+        const f32 frameDt = dt > 0.0f ? dt : (1.0f / 60.0f);
+        updateReplayCamera(frameDt);
+        if (replayActive_) {
+            // The replay plays back a real recording, so it gets the same
+            // particles, tyre marks and audio snapshot as the race did.
+            particles_.update(frameDt);
+            skidMarks_.update(frameDt);
+            trackSkidMarks(replayBodies_);
+            updateReplayEffects(frameDt);
+
+            replayAudioStates_.clear();
+            replayAudioStates_.reserve(replayBodies_.size());
+            const std::vector<Racer>* racers = race_ ? &race_->racers() : nullptr;
+            for (size_t i = 0; i < replayBodies_.size(); ++i) {
+                const KartBody& body = replayBodies_[i];
+                DriveState audioState;
+                audioState.position = body.position;
+                audioState.yaw = body.yaw;
+                audioState.forwardSpeed = body.forwardSpeed;
+                audioState.maxSpeed = (racers && i < racers->size())
+                                          ? maxf(8.0f, (*racers)[i].physics.maxSpeed)
+                                          : 20.0f;
+                audioState.driftAngle = body.driftAngle;
+                audioState.driftTier = body.driftTier;
+                audioState.drifting = body.drifting;
+                audioState.boosting = body.boosting;
+                audioState.airborne = body.airborne;
+                audioState.finished = racers && i < racers->size() && (*racers)[i].finished;
+                audioState.surface = body.surface;
+                audioState.spinTimer = body.spinTimer;
+                replayAudioStates_.push_back(audioState);
+            }
+        }
         // Keep characters (including the replayed field) animated from the
         // recorded samples so no kart stays frozen during the replay.
-        if (race_) {
-            const std::vector<Racer>& racers = race_->racers();
-            for (size_t i = 0; i < racers.size() && i < characterVisuals_.size(); ++i) {
-                if (!characterVisuals_[i]) continue;
-                Vec3 pos = racers[i].controller.body().position;
-                f32 yaw = racers[i].controller.body().yaw;
-                if (i < replayKartPosition_.size()) {
-                    pos = replayKartPosition_[i];
-                    yaw = replayKartYaw_[i];
-                }
-                if (static_cast<int>(i) == race_->playerIndex()) {
-                    pos = replayPosition_;
-                    yaw = replayYaw_;
-                }
-                characterVisuals_[i]->update(pos, yaw, camera_.eye);
-            }
+        for (size_t i = 0; i < characterVisuals_.size() && i < replayBodies_.size(); ++i) {
+            if (!characterVisuals_[i]) continue;
+            characterVisuals_[i]->update(replayBodies_[i].position, replayBodies_[i].yaw,
+                                         camera_.eye);
         }
         updateCharacterEmotions();
         // While the replay is running, confirm/back skips it to reveal the
@@ -1594,11 +1696,55 @@ void GameApp::renderMenu()
     const f32 w = static_cast<f32>(renderer_->width());
     const f32 h = static_cast<f32>(renderer_->height());
 
+    const f32 t = uiTime_;
     ui_.rect(0, 0, w, h * 0.42f, Color(0.10f, 0.16f, 0.28f));
+
+    // Speed lines drifting across the header: cheap parallax that makes the
+    // menu feel alive without any extra assets.
+    for (int i = 0; i < 7; ++i) {
+        const f32 speed = 34.0f + static_cast<f32>(i) * 19.0f;
+        const f32 lineY = h * 0.055f + static_cast<f32>(i) * h * 0.048f;
+        const f32 length =
+            (70.0f + 80.0f * std::fmod(static_cast<f32>(i) * 0.41f, 1.0f)) * s;
+        const f32 span = w + length * 2.0f;
+        const f32 x = std::fmod(t * speed * s + static_cast<f32>(i) * 227.0f * s, span) - length;
+        ui_.rect(x, lineY, length, 2.0f * s,
+                 Color(0.60f, 0.78f, 1.0f, 0.06f + 0.045f * static_cast<f32>(i % 3)));
+    }
+
+    // A little kart keeps driving along the top edge.
+    {
+        const f32 kartSpan = w + 220.0f * s;
+        const f32 kartX = std::fmod(t * 130.0f * s, kartSpan) - 110.0f * s;
+        const f32 kartY = 12.0f * s + std::sin(t * 9.0f) * 1.6f * s;
+        const Color tyre(0.10f, 0.11f, 0.14f);
+        ui_.rect(kartX - 10.0f * s, kartY + 2.0f * s, 10.0f * s, 6.0f * s,
+                 Color(0.70f, 0.74f, 0.86f, 0.18f));
+        ui_.rect(kartX, kartY, 46.0f * s, 15.0f * s, Color(0.92f, 0.36f, 0.30f));
+        ui_.rect(kartX + 6.0f * s, kartY - 11.0f * s, 17.0f * s, 11.0f * s,
+                 Color(0.98f, 0.97f, 0.94f));
+        ui_.rect(kartX + 9.0f * s, kartY - 7.0f * s, 4.0f * s, 4.0f * s,
+                 Color(0.16f, 0.14f, 0.20f));
+        ui_.rect(kartX + 17.0f * s, kartY - 7.0f * s, 4.0f * s, 4.0f * s,
+                 Color(0.16f, 0.14f, 0.20f));
+        ui_.rect(kartX - 3.0f * s, kartY + 11.0f * s, 13.0f * s, 9.0f * s, tyre);
+        ui_.rect(kartX + 36.0f * s, kartY + 11.0f * s, 13.0f * s, 9.0f * s, tyre);
+        ui_.rect(kartX + 44.0f * s, kartY - 2.0f * s, 6.0f * s, 4.0f * s,
+                 Color(1.0f, 0.92f, 0.55f, 0.85f));
+    }
+
     ui_.rect(0, h * 0.42f - 4 * s, w, 4 * s, kAccent);
 
-    ui_.textCentered(w * 0.5f, h * 0.14f, 5.0f * s, kWhite, content_.brand().displayName);
-    ui_.textCentered(w * 0.5f, h * 0.24f, 2.0f * s, kDim, content_.brand().subtitle);
+    // Title bobs with a soft shadow and the subtitle breathes.
+    const f32 bob = std::sin(t * 1.7f) * 3.0f * s;
+    const f32 breathe = 0.5f + 0.5f * std::sin(t * 2.1f);
+    ui_.textCentered(w * 0.5f + 3.0f * s, h * 0.14f + bob + 3.0f * s, 5.0f * s,
+                     Color(0.02f, 0.03f, 0.06f, 0.55f), content_.brand().displayName);
+    ui_.textCentered(w * 0.5f, h * 0.14f + bob, 5.0f * s, kWhite, content_.brand().displayName);
+    ui_.textCentered(w * 0.5f, h * 0.24f, 2.0f * s,
+                     Color(kDim.r + 0.30f * breathe, kDim.g + 0.28f * breathe,
+                           kDim.b + 0.22f * breathe),
+                     content_.brand().subtitle);
 
     const char* labels[static_cast<int>(MenuItem::Count)] = {
         "FREE BATTLE", "QUICK RACE", "SETTINGS", "EXIT"};
@@ -1613,9 +1759,14 @@ void GameApp::renderMenu()
         const f32 y = panelY + 36.0f * s + static_cast<f32>(i) * 58.0f * s;
         const bool selected = (i == menuIndex_);
         if (selected) {
+            // Soft pulse so the highlighted row reads as live, plus a small
+            // chevron that nudges toward the row.
+            const f32 pulse = 0.5f + 0.5f * std::sin(t * 3.6f);
             ui_.rect(panelX + 18.0f * s, y - 8.0f * s, panelW - 36.0f * s, 44.0f * s,
-                     Color(0.16f, 0.28f, 0.44f, 0.95f));
+                     Color(0.16f + 0.05f * pulse, 0.28f + 0.05f * pulse,
+                           0.44f + 0.04f * pulse, 0.95f));
             ui_.rect(panelX + 18.0f * s, y - 8.0f * s, 4.0f * s, 44.0f * s, kAccent);
+            ui_.text(panelX + 21.0f * s + pulse * 4.0f * s, y + 2.0f * s, 2.0f * s, kAccent, ">");
         }
         std::string label = labels[i];
         if (i == static_cast<int>(MenuItem::SelectRacers)) {
@@ -1693,8 +1844,10 @@ void GameApp::renderCharacterSelect()
         const f32 rowY = y + 46.0f * s + static_cast<f32>(i) * 56.0f * s;
         const bool selected = (i == setupRow_);
         if (selected) {
+            const f32 pulse = 0.5f + 0.5f * std::sin(uiTime_ * 3.6f);
             ui_.rect(rowsX - 14.0f * s, rowY - 8.0f * s, 350.0f * s, 44.0f * s,
-                     Color(0.16f, 0.28f, 0.44f, 0.95f));
+                     Color(0.16f + 0.05f * pulse, 0.28f + 0.05f * pulse,
+                           0.44f + 0.04f * pulse, 0.95f));
             ui_.rect(rowsX - 14.0f * s, rowY - 8.0f * s, 4.0f * s, 44.0f * s, kAccent);
         }
         ui_.text(rowsX, rowY, 1.3f * s, selected ? kWhite : kDim, rowLabels[i]);
@@ -1832,15 +1985,10 @@ void GameApp::renderRace()
         for (size_t i = 0; i < racers.size() && i < kartVisuals_.size(); ++i) {
             if (!kartVisuals_[i]) continue;
             KartBody body = racers[i].controller.body();
-            if (replayActive_) {
-                if (i < replayKartPosition_.size()) {
-                    body.position = replayKartPosition_[i];
-                    body.yaw = replayKartYaw_[i];
-                }
-                if (static_cast<int>(i) == race_->playerIndex()) {
-                    body.position = replayPosition_;
-                    body.yaw = replayYaw_;
-                }
+            if (replayActive_ && i < replayBodies_.size()) {
+                // The recorded body carries drift, boost and lean too, so the
+                // replayed karts animate exactly as they did in the race.
+                body = replayBodies_[i];
             }
             if (!inView(body.position, 2.0f)) continue;
             kartVisuals_[i]->render(*renderer_, body);
@@ -1855,16 +2003,22 @@ void GameApp::renderRace()
             if (!characterVisuals_[i]) continue;
             Vec3 pos(0.0f, 0.0f, 0.0f);
             if (i < racers.size()) pos = racers[i].controller.body().position;
-            if (replayActive_ && i < replayKartPosition_.size()) pos = replayKartPosition_[i];
-            if (replayActive_ && i < racers.size() &&
-                static_cast<int>(i) == race_->playerIndex()) pos = replayPosition_;
+            if (replayActive_ && i < replayBodies_.size()) pos = replayBodies_[i].position;
             if (i < racers.size() && !inView(pos, 2.0f)) continue;
             charDistSq_[i] = lengthSq(pos - camera_.eye);
             characterDrawOrder_.push_back(i);
         }
         std::sort(characterDrawOrder_.begin(), characterDrawOrder_.end(),
                   [this](size_t a, size_t b) { return charDistSq_[a] > charDistSq_[b]; });
-        for (size_t index : characterDrawOrder_) characterVisuals_[index]->render(*renderer_);
+        // A hit is telegraphed by a fast blink while the kart is invulnerable,
+        // so the player can see the stun window without a separate icon.
+        for (size_t index : characterDrawOrder_) {
+            if (!replayActive_ && index < racers.size()) {
+                const f32 invuln = racers[index].controller.body().invulnTimer;
+                if (invuln > 0.0f && std::fmod(invuln * 10.0f, 1.0f) < 0.45f) continue;
+            }
+            characterVisuals_[index]->render(*renderer_);
+        }
 
         // Render ghost replay (if available) as a translucent-ish kart. Hidden
         // during the countdown: sample zero is the old spawn point, so it would
@@ -1952,12 +2106,18 @@ void GameApp::renderRaceHud()
     // Timer.
     ui_.textCentered(w * 0.5f, 22.0f * s, 2.4f * s, kWhite, formatTime(race_->raceTime()));
 
-    // Speed.
-    const KartBody& body = player.controller.body();
+    // Speed. During the replay the readout follows the replayed kart, not the
+    // parked simulation, so the HUD keeps matching what is on screen.
+    const size_t playerIndex = static_cast<size_t>(race_->playerIndex());
+    const KartBody& body = (replayActive_ && playerIndex < replayBodies_.size())
+                               ? replayBodies_[playerIndex]
+                               : player.controller.body();
     drawPanel(16.0f * s, h - 96.0f * s, 220.0f * s, 78.0f * s, kPanel,
               Color(0.2f, 0.3f, 0.45f));
-    ui_.text(30.0f * s, h - 86.0f * s, 3.2f * s, kWhite,
-             std::to_string(static_cast<int>(player.controller.speedKmh())));
+    const int speedKmh = (replayActive_ && playerIndex < replayBodies_.size())
+                             ? static_cast<int>(std::fabs(body.forwardSpeed) * 3.6f)
+                             : static_cast<int>(player.controller.speedKmh());
+    ui_.text(30.0f * s, h - 86.0f * s, 3.2f * s, kWhite, std::to_string(speedKmh));
     ui_.text(110.0f * s, h - 72.0f * s, 1.3f * s, kDim, "KM/H");
     ui_.text(30.0f * s, h - 42.0f * s, 1.1f * s, kDim,
              std::string("SURFACE: ") + surfaceName(body.surface) +
@@ -1986,7 +2146,11 @@ void GameApp::renderRaceHud()
     // Drift charge meter: charge tiers are the core skill feedback.
     if (body.drifting) {
         const f32 maxCharge = maxf(0.1f, player.physics.driftChargeMax);
-        const f32 ratio = clampf(body.driftCharge / maxCharge, 0.0f, 1.0f);
+        // The top tier is the full bar. Charge keeps accumulating past the
+        // ultra threshold, but without this clamp a drift released the instant
+        // it reached tier 3 drew an almost-full bar.
+        const f32 ratio = body.driftTier >= 3 ? 1.0f
+                                              : clampf(body.driftCharge / maxCharge, 0.0f, 1.0f);
         const f32 barX = 30.0f * s;
         const f32 barY = h - 126.0f * s;
         const f32 barW = 190.0f * s;
@@ -1998,8 +2162,12 @@ void GameApp::renderRaceHud()
                                                       : Color(0.90f, 0.92f, 0.96f);
         ui_.rect(barX, barY, barW * ratio, barH, tierColor);
         if (body.driftTier > 0) {
-            for (int tier = 0; tier < body.driftTier; ++tier) {
-                const f32 cx = barX + barW * (0.25f + 0.25f * static_cast<f32>(tier));
+            // Tick marks sit on the real tier thresholds, not on even quarters.
+            const f32 marks[3] = {player.physics.miniTurboThreshold,
+                                  player.physics.superMiniTurboThreshold,
+                                  player.physics.ultraMiniTurboThreshold};
+            for (int tier = 0; tier < body.driftTier && tier < 3; ++tier) {
+                const f32 cx = barX + barW * clampf(marks[tier] / maxCharge, 0.0f, 1.0f);
                 ui_.rect(cx - 1.5f * s, barY - 2.0f * s, 3.0f * s, barH + 4.0f * s, tierColor);
             }
         }
@@ -2073,7 +2241,9 @@ void GameApp::renderMinimap()
     }
     const std::vector<Racer>& racers = race_->racers();
     for (size_t i = 0; i < racers.size(); ++i) {
-        const Vec2 point = mapPoint(racers[i].controller.body().position);
+        Vec3 position = racers[i].controller.body().position;
+        if (replayActive_ && i < replayBodies_.size()) position = replayBodies_[i].position;
+        const Vec2 point = mapPoint(position);
         const bool isPlayer = racers[i].isPlayer;
         const Color color = isPlayer ? Color(1.0f, 1.0f, 1.0f)
                                      : racers[i].character->color;

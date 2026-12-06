@@ -84,7 +84,9 @@ private:
     bool itemHoldFired_ = false;
     bool hadItem_ = false;
     bool showOverlay_ = false;
-    f32 cameraDistance_ = 11.0f;
+    // Close follow camera: the base distance is small so the kart, the road
+    // ahead and the rivals all stay readable on a 400x240 screen.
+    f32 cameraDistance_ = 5.0f;
     std::string selectedCharacterId_;
     std::string lastError_;
 
@@ -94,6 +96,9 @@ private:
     TrackVisual trackVisual_;
     std::vector<std::unique_ptr<KartVisual>> kartVisuals_;
     std::vector<std::unique_ptr<CharacterVisual>> characterVisuals_;
+    // Per-frame copy of the kart bodies, shared by the skid marks and the
+    // continuous effects so both run for the race and the replay.
+    std::vector<KartBody> effectBodies_;
 
     // Ghost replay (time trial style) for the current track.
     struct GhostSample { f32 time = 0.0f; Vec3 position; f32 yaw = 0.0f; };
@@ -105,6 +110,12 @@ private:
     bool ghostSaved_ = false;
 
     // Last-seconds replay shown on the Results screen from several angles.
+    // The whole body is recorded, not just position/yaw, so the replayed karts
+    // drive their visuals, effects and audio instead of standing still.
+    struct ReplaySample {
+        f32 time = 0.0f;
+        KartBody body;
+    };
     bool replayActive_ = false;
     f32 replayTime_ = 0.0f;
     f32 replayFinishTime_ = 0.0f;
@@ -112,14 +123,17 @@ private:
     f32 replayAngleTimer_ = 0.0f;
     Vec3 replayPosition_;
     f32 replayYaw_ = 0.0f;
-    std::vector<Vec3> replayKartPosition_;
-    std::vector<f32> replayKartYaw_;
-    std::vector<std::vector<GhostSample>> kartReplayRecording_;
+    std::vector<KartBody> replayBodies_;
+    std::vector<std::vector<ReplaySample>> kartReplayRecording_;
+    std::vector<DriveState> replayAudioStates_;
     void updateReplayCamera(f32 dt);
+    void updateReplayEffects(f32 dt);
     Camera camera_;
     ParticleSystem particles_;
     SkidMarks skidMarks_;
     f32 raceUiTime_ = 0.0f;
+    // Free-running clock for menu animation.
+    f32 uiTime_ = 0.0f;
     f32 goTimer_ = 0.0f;
 
     // Audio: one director for the driving mix, one adapter to the backend.
@@ -137,6 +151,10 @@ private:
     f32 cameraYaw_ = 0.0f;
     f32 cameraFov_ = 57.0f;
     f32 cameraShake_ = 0.0f;
+    // Short FOV punches: a boost widens the view, a hit tightens it. Both
+    // decay in under half a second so the effect reads as a kick, not a zoom.
+    f32 boostFovPunch_ = 0.0f;
+    f32 hitFovPunch_ = 0.0f;
     f32 cameraBank_ = 0.0f;
     f32 lookBehindBlend_ = 0.0f;
     f32 smokeTimer_ = 0.0f;
@@ -171,6 +189,8 @@ private:
     void applyAudioVolumes();
     void saveGhost();
     void emitRaceEffects(f32 dt);
+    void emitDrivingEffects(f32 dt, const std::vector<KartBody>& bodies, int playerIndex, bool replay);
+    void trackSkidMarks(const std::vector<KartBody>& bodies);
     void shakeCamera(f32 amount);
     f32 random01();
     std::string glyphHint(InputGlyph glyph) const;

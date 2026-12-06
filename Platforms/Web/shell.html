@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>ObjectKart</title>
+<style>
+    html, body {
+        margin: 0;
+        height: 100%;
+        background: #0c0e13;
+        color: #eef1f7;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        overflow: hidden;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: none;
+    }
+    #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+    #canvas { display: block; width: 100%; height: 100%; object-fit: contain; background: #0c0e13; outline: none; }
+
+    /* On-screen pad. Hidden until a touch screen is detected. */
+    #touchpad { position: fixed; inset: 0; pointer-events: none; }
+    #touchpad[hidden] { display: none; }
+    #touchpad .cluster { position: absolute; bottom: max(14px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
+    #touchpad .cluster.left { left: max(14px, env(safe-area-inset-left)); align-items: center; }
+    #touchpad .cluster.right { right: max(14px, env(safe-area-inset-right)); align-items: flex-end; }
+    #touchpad .row { display: flex; gap: 8px; align-items: flex-end; }
+    .btn {
+        pointer-events: auto;
+        -webkit-appearance: none;
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.32);
+        background: rgba(18, 22, 30, 0.55);
+        color: #f2f5fb;
+        font: inherit;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        border-radius: 16px;
+        min-width: var(--pad, 62px);
+        height: var(--pad, 62px);
+        padding: 0 10px;
+        font-size: 15px;
+        touch-action: none;
+        transition: background 60ms linear, transform 60ms linear;
+    }
+    .btn.on { background: rgba(255, 186, 74, 0.85); border-color: #ffd79a; color: #17120a; transform: scale(0.96); }
+    .btn.nav { --pad: clamp(48px, 11vmin, 68px); font-size: 18px; }
+    .btn.act { --pad: clamp(56px, 13vmin, 82px); }
+    .btn.act.go { min-width: calc(var(--pad) * 1.35); background: rgba(72, 148, 255, 0.62); border-color: rgba(170, 208, 255, 0.75); }
+    .btn.act.go.on { background: rgba(255, 186, 74, 0.9); }
+    .btn.small { --pad: clamp(46px, 10vmin, 62px); font-size: 12px; }
+    #pause, #fullscreen { position: absolute; top: max(10px, env(safe-area-inset-top)); --pad: 46px; height: 46px; min-width: 46px; font-size: 14px; }
+    #pause { right: max(10px, env(safe-area-inset-right)); }
+    #fullscreen { right: calc(max(10px, env(safe-area-inset-right)) + 54px); }
+
+    #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #0c0e13; z-index: 10; }
+    #boot[hidden] { display: none; }
+    #boot .inner { text-align: center; }
+    #boot h1 { margin: 0 0 6px; font-size: clamp(28px, 6vmin, 48px); letter-spacing: 0.14em; }
+    #boot p { margin: 0; color: #8e9ab0; font-size: 14px; letter-spacing: 0.06em; }
+</style>
+</head>
+<body>
+<div id="stage">
+    <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+</div>
+
+<div id="touchpad" hidden>
+    <button class="btn" id="fullscreen" type="button" aria-label="Toggle fullscreen">FULL</button>
+    <button class="btn" id="pause" type="button" data-btn="6" aria-label="Pause">II</button>
+    <div class="cluster left">
+        <button class="btn nav" type="button" data-btn="9" aria-label="Up">&#9650;</button>
+        <div class="row">
+            <button class="btn nav" type="button" data-btn="2" aria-label="Left">&#9664;</button>
+            <button class="btn nav" type="button" data-btn="10" aria-label="Down">&#9660;</button>
+            <button class="btn nav" type="button" data-btn="3" aria-label="Right">&#9654;</button>
+        </div>
+    </div>
+    <div class="cluster right">
+        <div class="row">
+            <button class="btn small" type="button" data-btn="5" aria-label="Use item">ITEM</button>
+            <button class="btn small" type="button" data-btn="4" aria-label="Drift">DRIFT</button>
+        </div>
+        <div class="row">
+            <button class="btn act" type="button" data-btn="1" aria-label="Brake">B</button>
+            <button class="btn act go" type="button" data-btn="0" aria-label="Accelerate">A</button>
+        </div>
+    </div>
+</div>
+
+<div id="boot">
+    <div class="inner">
+        <h1>OBJECTKART</h1>
+        <p id="boot-text">loading&hellip;</p>
+    </div>
+</div>
+
+<script>
+    var Module = {
+        canvas: document.getElementById('canvas'),
+        arguments: []
+    };
+
+    Module.onRuntimeInitialized = function () {
+        document.getElementById('boot').hidden = true;
+    };
+
+    Module.monitorRunDependencies = function (left) {
+        var text = document.getElementById('boot-text');
+        if (text && left > 0) text.textContent = 'loading assets (' + left + ')…';
+    };
+
+    // Touch controls: shown automatically on touch screens, so phones and
+    // tablets get the pad while desktop players keep keyboard and gamepads.
+    (function () {
+        var pad = document.getElementById('touchpad');
+        var touchCapable = (navigator.maxTouchPoints || 0) > 0 ||
+            'ontouchstart' in window ||
+            (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+        if (!touchCapable) return;
+        pad.hidden = false;
+        document.body.classList.add('touch');
+
+        function send(id, down) {
+            if (typeof Module._ok_touch_button === 'function') {
+                Module._ok_touch_button(id, down ? 1 : 0);
+            }
+        }
+
+        function releaseAll() {
+            var on = pad.querySelectorAll('.btn.on');
+            for (var i = 0; i < on.length; ++i) on[i].classList.remove('on');
+            if (typeof Module._ok_touch_clear === 'function') Module._ok_touch_clear();
+        }
+
+        var buttons = pad.querySelectorAll('[data-btn]');
+        Array.prototype.forEach.call(buttons, function (btn) {
+            var id = parseInt(btn.getAttribute('data-btn'), 10);
+            function press(event) {
+                event.preventDefault();
+                btn.classList.add('on');
+                send(id, true);
+                if (btn.setPointerCapture && event.pointerId !== undefined) {
+                    try { btn.setPointerCapture(event.pointerId); } catch (e) { /* ignore */ }
+                }
+            }
+            function release(event) {
+                if (event) event.preventDefault();
+                if (!btn.classList.contains('on')) return;
+                btn.classList.remove('on');
+                send(id, false);
+            }
+            btn.addEventListener('pointerdown', press);
+            btn.addEventListener('pointerup', release);
+            btn.addEventListener('pointercancel', release);
+            btn.addEventListener('lostpointercapture', release);
+            btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+        });
+
+        window.addEventListener('blur', releaseAll);
+        document.addEventListener('visibilitychange', function () {
+            if (document.hidden) releaseAll();
+        });
+
+        document.getElementById('fullscreen').addEventListener('click', function () {
+            var stage = document.getElementById('stage');
+            if (!document.fullscreenElement) {
+                if (stage.requestFullscreen) stage.requestFullscreen();
+                var lock = screen.orientation && screen.orientation.lock;
+                if (lock) { try { screen.orientation.lock('landscape').catch(function () {}); } catch (e) {} }
+            } else if (document.exitFullscreen) {
+                document.exitFullscreen();
+            }
+        });
+    })();
+
+    document.addEventListener('gesturestart', function (event) { event.preventDefault(); });
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

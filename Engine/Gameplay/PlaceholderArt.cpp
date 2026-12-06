@@ -311,7 +311,12 @@ void drawFaceLayer(Canvas& canvas, int ox, int oy, int fw, int fh, int direction
     const Color dark(0.12f, 0.10f, 0.14f);
     const f32 cx = static_cast<f32>(ox) + fw * 0.5f;
     const f32 faceY = static_cast<f32>(oy) + fh * 0.44f;
-    const f32 offset = std::sin(angle);
+    // Sprite direction grows with the camera azimuth measured toward the
+    // character's right, and a camera on that side sees the nose point to the
+    // *left* of the screen. The face therefore moves against sin(angle); the
+    // old positive offset mirrored every profile, so a side view read as the
+    // back of the head.
+    const f32 offset = -std::sin(angle);
 
     const f32 eyeRadius = fw * 0.055f;
     const f32 spacing = fw * 0.145f;

@@ -153,13 +153,13 @@ private:
     std::vector<ProjectileState> projectiles_;
     std::vector<RaceEvent> events_;
     std::vector<int> itemUseCounts_;
-    int itemCursor_ = 0;
     u32 gridRng_ = 0x9e3779b9u;
 
     void spawnGrid(const ContentRegistry& content);
     u32 nextGridRandom();
     void spawnItemBoxes();
     void updateItemBoxes(f32 dt);
+    const ItemDef* rollItem(const Racer& racer);
     void updateProjectiles(f32 dt);
     void useItem(Racer& racer, int racerIndex, bool backwards = false);
     void applyProjectileHit(Racer& racer, int racerIndex);
