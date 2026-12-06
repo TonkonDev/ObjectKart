@@ -495,7 +495,10 @@ void Citro3DRenderer::pushTriangle(const ClipVertex& a, const ClipVertex& b,
     DrawTriangle triangle;
     triangle.texture = texture;
     triangle.additive = additive;
-    triangle.depth = (a.w + b.w + c.w) / 3.0f;
+    // Sort back-to-front. Using the nearest (minimum) clip-space w is more
+    // conservative than the average for large triangles and avoids a far
+    // triangle being drawn after a closer one that shares its vertices.
+    triangle.depth = std::min(std::min(a.w, b.w), c.w);
     triangle.v[0] = a;
     triangle.v[1] = b;
     triangle.v[2] = c;

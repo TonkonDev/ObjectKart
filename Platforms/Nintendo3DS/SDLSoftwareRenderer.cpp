@@ -249,7 +249,10 @@ void SDLSoftwareRenderer::pushTriangle(const ClipVertex& a, const ClipVertex& b,
     DrawTriangle triangle;
     triangle.texture = texture;
     triangle.additive = additive;
-    triangle.depth = (a.w + b.w + c.w) / 3.0f;
+    const f32 d0 = a.z / maxf(a.w, 1e-5f);
+    const f32 d1 = b.z / maxf(b.w, 1e-5f);
+    const f32 d2 = c.z / maxf(c.w, 1e-5f);
+    triangle.depth = minf(minf(d0, d1), d2);
 
     const ClipVertex* source[3] = {&a, &b, &c};
     for (int i = 0; i < 3; ++i) {

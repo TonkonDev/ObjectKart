@@ -249,6 +249,7 @@ bool SDLPlatform::init(const PlatformConfig& config)
         return false;
     }
 
+#if !defined(OK_VITA)
 #ifdef __EMSCRIPTEN__
     // Browsers only expose WebGL2, which is a GLES 3.0 context.
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
@@ -262,15 +263,19 @@ bool SDLPlatform::init(const PlatformConfig& config)
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
 #endif
+#endif
 
     windowWidth_ = config.width;
     windowHeight_ = config.height;
-#ifdef OK_3DS
-    // The 3DS port uses the top 400x240 LCD and SDL's software framebuffer
-    // renderer; there is no OpenGL context to create.
+#if defined(OK_3DS) || defined(OK_VITA)
+    // Software-renderer ports have no OpenGL context to create.
+#if defined(OK_3DS)
     windowWidth_ = 400;
     windowHeight_ = 240;
     log::info("3DS: creating window");
+#else
+    log::info("Vita: creating window");
+#endif
     window_ = SDL_CreateWindow(config.title.c_str(), SDL_WINDOWPOS_CENTERED,
                               SDL_WINDOWPOS_CENTERED, windowWidth_, windowHeight_,
                               SDL_WINDOW_SHOWN);
@@ -286,13 +291,14 @@ bool SDLPlatform::init(const PlatformConfig& config)
     log::info("3DS: window ready");
 #endif
 
-#ifndef OK_3DS
+#if !defined(OK_3DS) && !defined(OK_VITA)
     context_ = SDL_GL_CreateContext(window_);
     if (!context_) {
         log::error(std::string("SDL_GL_CreateContext failed: ") + SDL_GetError());
         return false;
     }
     SDL_GL_SetSwapInterval(config.vsync ? 1 : 0);
+#endif
 
     char* basePath = SDL_GetBasePath();
     if (basePath) {
@@ -300,7 +306,6 @@ bool SDLPlatform::init(const PlatformConfig& config)
         if (fileio::exists(fileio::join(candidate, "Base/packs.json"))) contentRoot_ = candidate;
         SDL_free(basePath);
     }
-#endif
     if (contentRoot_.empty()) {
         contentRoot_ = config.contentRoot;
         if (!fileio::exists(fileio::join(contentRoot_, "Base/packs.json"))) {

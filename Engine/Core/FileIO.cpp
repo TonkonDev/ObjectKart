@@ -101,17 +101,12 @@ std::vector<DirEntry> listDirectory(const std::string& path)
         const std::string name = entry->d_name;
         if (name == "." || name == "..") continue;
         const std::string full = fileio::join(path, name);
-        bool directory = entry->d_type == DT_DIR;
+        struct stat info;
+        bool directory = false;
         std::uint64_t size = 0;
-        if (entry->d_type == DT_UNKNOWN) {
-            struct stat info;
-            if (stat(full.c_str(), &info) == 0) {
-                directory = S_ISDIR(info.st_mode);
-                if (!directory) size = static_cast<std::uint64_t>(info.st_size);
-            }
-        } else if (!directory) {
-            struct stat info;
-            if (stat(full.c_str(), &info) == 0) size = static_cast<std::uint64_t>(info.st_size);
+        if (stat(full.c_str(), &info) == 0) {
+            directory = S_ISDIR(info.st_mode);
+            if (!directory) size = static_cast<std::uint64_t>(info.st_size);
         }
         DirEntry e;
         e.name = name;

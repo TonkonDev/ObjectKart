@@ -25,6 +25,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Nintendo3DS")
     return()
 endif()
 
+if(VITA)
+    add_subdirectory(Platforms/PSVita)
+    return()
+endif()
+
 enable_testing()
 
 set(SDL2_MINGW_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL2/x86_64-w64-mingw32")

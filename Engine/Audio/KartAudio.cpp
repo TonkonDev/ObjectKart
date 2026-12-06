@@ -536,7 +536,7 @@ void KartAudio::driftStart()
         "Tire_Screech-003", "Tire_Screech-004"};
     const int pick = static_cast<int>(std::fabs(randomSigned()) * 3.999f);
     sink_->playOneShot(kDriftSounds[pick < 0 ? 0 : (pick > 3 ? 3 : pick)],
-                       0.70f, AudioBus::Sfx, 0.95f + 0.10f * randomSigned());
+                       0.45f, AudioBus::Sfx, 0.95f + 0.10f * randomSigned());
 }
 
 } // namespace ok

@@ -448,8 +448,8 @@ void GameApp::updateSettings()
         }
         break;
     case 8: {
-#ifdef OK_3DS
-        // The 3DS LCD is fixed at 400x240.
+#if defined(OK_3DS) || defined(OK_VITA)
+        // The 3DS/Vita display is fixed at its native resolution.
         break;
 #else
         // Resolution (PC only).
@@ -466,7 +466,7 @@ void GameApp::updateSettings()
 #endif
     }
     case 9:
-#ifdef OK_3DS
+#if defined(OK_3DS) || defined(OK_VITA)
         break;
 #else
         if (input.confirmPressed) {
@@ -1360,8 +1360,6 @@ void GameApp::emitDrivingEffects(f32 dt, const std::vector<KartBody>& bodies, in
         // Shake belongs to the chase camera; the replay owns its own framing.
         if (!replay && playerBody.drifting && !wasDrifting_) {
             shakeCamera(0.14f);
-        }
-        if (!replay && playerBody.drifting) {
             kartAudio_.driftStart();
         }
         wasDrifting_ = playerBody.drifting;
@@ -1439,7 +1437,7 @@ void GameApp::loadSettings()
     if (lapSetting_ > 9) lapSetting_ = 9;
     resolutionIndex_ = json.getInt("resolutionIndex", resolutionIndex_);
     if (resolutionIndex_ < 0 || resolutionIndex_ > 3) resolutionIndex_ = 0;
-#ifndef OK_3DS
+#if !defined(OK_3DS) && !defined(OK_VITA)
     if (platform_ && renderer_) {
         static const int kRes[][2] = {{1280,720},{1600,900},{1920,1080},{2560,1440}};
         platform_->setWindowSize(kRes[resolutionIndex_][0], kRes[resolutionIndex_][1]);
@@ -1899,7 +1897,9 @@ void GameApp::renderSettings()
     drawPanel(x, y, panelW, panelH, kPanel, kPanelBorder);
 
     char buffer[11][96];
+#if !defined(OK_3DS) && !defined(OK_VITA)
     static const int kRes[][2] = {{1280,720},{1600,900},{1920,1080},{2560,1440}};
+#endif
     std::snprintf(buffer[0], sizeof(buffer[0]), "MASTER VOLUME: %.0f%%",
                   static_cast<double>(masterVolume_ * 100.0f));
     std::snprintf(buffer[1], sizeof(buffer[1]), "MUSIC VOLUME: %.0f%%",
@@ -1913,8 +1913,13 @@ void GameApp::renderSettings()
     std::snprintf(buffer[6], sizeof(buffer[6]), "LAPS: %d", lapSetting_);
     std::snprintf(buffer[7], sizeof(buffer[7]), "CONTROLLER LAYOUT: %s",
                   inputPresetName(platform_->inputPreset()));
+#if defined(OK_3DS) || defined(OK_VITA)
+    std::snprintf(buffer[8], sizeof(buffer[8]), "RESOLUTION: NATIVE");
+    std::snprintf(buffer[9], sizeof(buffer[9]), "FULLSCREEN: N/A");
+#else
     std::snprintf(buffer[8], sizeof(buffer[8]), "RESOLUTION: %dx%d", kRes[resolutionIndex_][0], kRes[resolutionIndex_][1]);
     std::snprintf(buffer[9], sizeof(buffer[9]), "FULLSCREEN: %s", platform_->isFullscreen() ? "ON" : "OFF");
+#endif
     std::snprintf(buffer[10], sizeof(buffer[10]), "BACK");
 
     for (int i = 0; i < 11; ++i) {
@@ -1963,10 +1968,12 @@ void GameApp::renderRace()
         // projected only the kart's ground point and kept it solely inside a
         // +/-1.05 NDC box, so a kart or character popped out the moment that
         // point left the screen or crossed the near plane.
+#ifndef OK_3DS
         const f32 cullAspect = renderer_->height() > 0
                                    ? static_cast<f32>(renderer_->width()) /
                                          static_cast<f32>(renderer_->height())
                                    : 1.7778f;
+#endif
         auto inView = [&](const Vec3& pos, f32 radius) {
 #ifdef OK_3DS
             // Culling math (sphere-vs-frustum with a view-matrix multiply per
