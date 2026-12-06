@@ -13,7 +13,7 @@ constexpr int kMaxRacers = 8;
 // Start grid: two karts per row, staggered along the opening straight. Rows
 // stay close together so a good launch buys position, not the whole race.
 constexpr f32 kGridStartArc = 10.0f;
-constexpr f32 kGridRowSpacing = 4.6f;
+constexpr f32 kGridRowSpacing = 5.8f;
 constexpr f32 kGridLaneOffset = 2.45f;
 // Spawn slots must stay at least this far apart, even if the start straight
 // bends enough that two rows would otherwise fold onto each other.
@@ -785,6 +785,19 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
     const f32 easing = clampf((leadOverField - 70.0f) / 700.0f, 0.0f, 0.05f);
     speedLimit *= 1.0f + catchUp - easing;
 
+    // Adaptive: keep the race alive based on the player's situation. If the
+    // player is far behind, ease the AI field so the race stays winnable; if
+    // the player is running away, give the rivals a small push. Never scales
+    // the player's own kart.
+    if (!racer.isPlayer) {
+        const Racer& playerRacer = racers_[static_cast<size_t>(playerIndex_)];
+        const f32 playerGapToLeader = maxf(0.0f, leaderProgress - playerRacer.progress);
+        const f32 playerEase = clampf(playerGapToLeader / 500.0f, 0.0f, 0.07f);
+        const f32 playerLeadOverField = maxf(0.0f, playerRacer.progress - fieldProgress);
+        const f32 playerPressure = clampf((playerLeadOverField - 60.0f) / 600.0f, 0.0f, 0.05f);
+        speedLimit *= 1.0f - playerEase + playerPressure;
+    }
+
     // Everyone still in the fight pushes on the final lap, which keeps the
     // result open until the last sector instead of the last grid slot.
     const bool finalLap = racer.lap >= config_.laps;
@@ -871,6 +884,8 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
     }
 
     // ---- nearby racers: overtake, follow, defend -----------------------
+    // Count the traffic around the kart so the AI can decide whether a pass is
+    // actually available instead of blindly swerving into a rival's side.
     f32 draftBonus = 1.0f;
     bool rivalAhead = false;
     f32 rivalAheadDist = 1e9f;
@@ -879,11 +894,13 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
     bool rivalBehind = false;
     f32 rivalBehindDist = 1e9f;
     f32 rivalBehindLat = 0.0f;
+    int nearbyTraffic = 0;
     for (const Racer& other : racers_) {
         if (&other == &racer) continue;
         const Vec3 delta = other.controller.body().position - body.position;
         const f32 distance = length(delta);
         if (distance < 0.001f || distance > 18.0f) continue;
+        if (distance < 12.0f) ++nearbyTraffic;
         const f32 ahead = dot(delta, forward);
         const f32 lateral = dot(delta, right);
         if (ahead > 2.0f && std::fabs(lateral) < 3.4f) {
@@ -901,7 +918,10 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
             }
         }
 
-        if (ahead > 4.0f && std::fabs(lateral) < 2.2f && distance > 5.5f) {
+        // At the start (or while boxed in) tucking into a slipstream just
+        // piles karts onto each other; only draft once the field has sorted.
+        const bool canDraft = raceTime_ > 2.5f && speed > 9.0f;
+        if (canDraft && ahead > 4.0f && std::fabs(lateral) < 2.2f && distance > 5.5f) {
             // Directly behind: tuck into the slipstream before pulling out.
             lane = lerpf(lane, lateral * 0.6f, 0.5f);
             draftBonus = maxf(draftBonus, 1.03f);
@@ -914,12 +934,39 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
     }
     speedLimit *= draftBonus;
 
+    // Start phase / heavy traffic: hold the line, keep a gap, no side-swiping.
+    const bool startPhase = raceTime_ < 3.0f || speed < 9.0f;
+    const bool heavyTraffic = nearbyTraffic >= 3;
+
     if (rivalAhead) {
         const f32 urgency = clampf(1.0f - rivalAheadDist / 18.0f, 0.0f, 1.0f);
-        const bool safeToPass = std::fabs(strongest) < 0.040f || strongestAt > 18.0f ||
-                                rivalAheadDist > 7.0f;
+        // Check whether the target passing lane is actually clear before
+        // committing to a side move. A kart already sitting there means we
+        // follow instead of pushing.
+        bool targetLaneClear = true;
+        if (rivalAheadDist < 14.0f) {
+            f32 side = rivalAheadLat >= 0.0f ? -1.0f : 1.0f;
+            if (std::fabs(rivalAheadLat) < 0.35f) {
+                const f32 roomRight = laneLimit - racer.aiLane;
+                const f32 roomLeft = laneLimit + racer.aiLane;
+                side = (roomRight > roomLeft) ? 1.0f : -1.0f;
+                if (racer.aiRisk > 0.70f) side = -side;
+            }
+            const f32 targetLane = racer.aiLane + side * (2.0f + 1.1f * racer.aiRisk) * urgency;
+            for (const Racer& other : racers_) {
+                if (&other == &racer) continue;
+                const Vec3 od = other.controller.body().position - body.position;
+                const f32 oa = dot(od, forward);
+                if (oa < 1.0f || oa > rivalAheadDist + 4.0f) continue;
+                const f32 ol = dot(od, right);
+                if (std::fabs(ol - targetLane) < 2.6f) { targetLaneClear = false; break; }
+            }
+        }
+        const bool safeToPass = !startPhase && !heavyTraffic &&
+                                (std::fabs(strongest) < 0.040f || strongestAt > 18.0f ||
+                                 rivalAheadDist > 7.0f) && targetLaneClear;
         // Patience controls how long a racer sits behind before committing.
-        const bool wantsPass = racer.aiRisk > 0.15f && rivalAheadDist < 18.0f &&
+        const bool wantsPass = !startPhase && racer.aiRisk > 0.15f && rivalAheadDist < 18.0f &&
                                (urgency > racer.aiPatience * 0.35f || racer.aiRisk > 0.55f ||
                                 finalLap);
         if (safeToPass && wantsPass && speed > rivalAheadSpeed * 0.86f) {
@@ -933,12 +980,13 @@ KartInput Race::aiInput(Racer& racer, f32 dt)
             }
             lane += side * (2.0f + 1.1f * racer.aiRisk) * urgency;
             speedLimit = maxf(speedLimit, rivalAheadSpeed * 1.05f);
-        } else if (rivalAheadDist < 4.5f) {
-            // An aggressive racer lifts less and leans on the rival instead of
-            // backing off; a calm one gives room. That difference reads as
-            // personality rather than a single shared AI script.
-            const f32 followGap = racer.aiAggression > 1.05f ? 0.99f : 0.92f;
-            speedLimit = minf(speedLimit, rivalAheadSpeed * followGap);
+        } else {
+            // Follow instead of ramming: keep a gap proportional to traffic.
+            if (rivalAheadDist < 8.0f) {
+                const f32 followGap = racer.aiAggression > 1.05f ? 0.99f : 0.92f;
+                const f32 gapScale = heavyTraffic ? 0.88f : 1.0f;
+                speedLimit = minf(speedLimit, rivalAheadSpeed * followGap * gapScale);
+            }
         }
     }
 
