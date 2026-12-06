@@ -103,12 +103,14 @@ public:
 
     KartBody& body() { return body_; }
     const KartBody& body() const { return body_; }
+    const KartBody& previousBody() const { return prevBody_; }
 
     f32 speedKmh() const;
     f32 forwardSpeed() const { return body_.forwardSpeed; }
 
 private:
     KartBody body_;
+    KartBody prevBody_;
 };
 
 } // namespace ok

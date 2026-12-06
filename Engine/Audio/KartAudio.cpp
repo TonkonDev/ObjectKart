@@ -95,6 +95,7 @@ void KartAudio::reset()
     engineGear_ = -1;
     shiftCooldown_ = 0.0f;
     chargeCueCooldown_ = 0.0f;
+    driftStartCooldown_ = 0.0f;
     wallCooldown_ = 0.0f;
     bumpCooldown_ = 0.0f;
     duck_ = 1.0f;
@@ -179,6 +180,7 @@ void KartAudio::updateFromStates(f32 dt, const std::vector<DriveState>& states, 
     bumpCooldown_ = maxf(0.0f, bumpCooldown_ - frameDt);
     shiftCooldown_ = maxf(0.0f, shiftCooldown_ - frameDt);
     chargeCueCooldown_ = maxf(0.0f, chargeCueCooldown_ - frameDt);
+    driftStartCooldown_ = maxf(0.0f, driftStartCooldown_ - frameDt);
 
     // Ducking only ever touches competing categories, never the player engine.
     duckHoldTimer_ = maxf(0.0f, duckHoldTimer_ - frameDt);
@@ -304,7 +306,9 @@ void KartAudio::updatePlayer(f32 dt, const std::vector<DriveState>& drives, int 
     // ---- Tyres: drift scrub, brake scrub and spin-outs share one loop --
     const f32 slip = slipFromDrive(body, speedRatio > 0.18f ? brake : 0.0f);
     const f32 speedGate = clampf((speed - 2.0f) / 6.0f, 0.0f, 1.0f);
-    const f32 tyreTarget = slip * speedGate * tuning_.tyreVolume;
+    // Keep a small amount of tyre noise whenever the kart is moving so the
+    // tyres are audible even before a full drift scrub builds up.
+    const f32 tyreTarget = (0.18f + 0.82f * slip) * speedGate * tuning_.tyreVolume;
     tyreVolume_ = smoothTowards(tyreVolume_, tyreTarget,
                                 tyreTarget > tyreVolume_ ? tuning_.tyreAttack : tuning_.tyreRelease, dt);
     const f32 tyrePitch = 0.80f + 0.12f * slip;
@@ -518,6 +522,21 @@ void KartAudio::chargeStage(int tier)
                                   : "gearshift_3";
     sink_->playOneShot(id, tuning_.chargeCueVolume, AudioBus::Items,
                        1.0f + 0.10f * static_cast<f32>(tier - 1));
+}
+
+void KartAudio::driftStart()
+{
+    if (!sink_ || driftStartCooldown_ > 0.0f) return;
+    driftStartCooldown_ = 0.45f;
+
+    // A short tyre screech at drift entry. The continuous tyre loop already
+    // carries the scrub, so this is only the entry accent.
+    static const char* const kDriftSounds[] = {
+        "Tire_Screech-001", "Tire_Screech-002",
+        "Tire_Screech-003", "Tire_Screech-004"};
+    const int pick = static_cast<int>(std::fabs(randomSigned()) * 3.999f);
+    sink_->playOneShot(kDriftSounds[pick < 0 ? 0 : (pick > 3 ? 3 : pick)],
+                       0.70f, AudioBus::Sfx, 0.95f + 0.10f * randomSigned());
 }
 
 } // namespace ok

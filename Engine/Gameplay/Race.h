@@ -108,6 +108,10 @@ public:
     RaceState state() const { return state_; }
     f32 countdownRemaining() const { return countdown_; }
     f32 raceTime() const { return raceTime_; }
+    // Fraction of the current fixed step already simulated (0..1). Used to
+    // interpolate kart transforms between 60 Hz steps so motion stays smooth
+    // at non-60 Hz render rates.
+    f32 renderAlpha() const { return clampf(accumulator_ / (1.0f / 60.0f), 0.0f, 1.0f); }
     int lapCount() const { return config_.laps; }
     int playerIndex() const { return playerIndex_; }
     int playerRespawns() const;

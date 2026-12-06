@@ -131,6 +131,7 @@ public:
     void impact(f32 strength);
     void bump(f32 strength);
     void chargeStage(int tier);
+    void driftStart();
 
     const DebugState& debug() const { return debug_; }
 
@@ -165,6 +166,7 @@ private:
     int engineGear_ = -1;
     f32 shiftCooldown_ = 0.0f;
     f32 chargeCueCooldown_ = 0.0f;
+    f32 driftStartCooldown_ = 0.0f;
 
     // Impact cues.
     f32 wallCooldown_ = 0.0f;

@@ -138,6 +138,11 @@ const SoundAlias kKartSoundAliases[] = {
     // and spin-outs, so those states crossfade in level instead of
     // retriggering a sample.
     {"tyre_loop", "Grinding (Loop).ogg"},
+    // Drift entry screech.
+    {"Tire_Screech-001", "Tire_Screech-001.ogg"},
+    {"Tire_Screech-002", "Tire_Screech-002.ogg"},
+    {"Tire_Screech-003", "Tire_Screech-003.ogg"},
+    {"Tire_Screech-004", "Tire_Screech-004.ogg"},
     // Impacts.
     {"wall_hit", "Crash_Hard-001.ogg"},
     {"wall_hit2", "Crash_Hard-002.ogg"},
@@ -1353,7 +1358,12 @@ void GameApp::emitDrivingEffects(f32 dt, const std::vector<KartBody>& bodies, in
         // keeps a small camera kick.
         if (!playerBody.drifting) lastDriftTier_ = 0;
         // Shake belongs to the chase camera; the replay owns its own framing.
-        if (!replay && playerBody.drifting && !wasDrifting_) shakeCamera(0.14f);
+        if (!replay && playerBody.drifting && !wasDrifting_) {
+            shakeCamera(0.14f);
+        }
+        if (!replay && playerBody.drifting) {
+            kartAudio_.driftStart();
+        }
         wasDrifting_ = playerBody.drifting;
         if (!playerBody.airborne && std::fabs(playerBody.forwardSpeed) > 5.0f &&
             (playerBody.surface == SurfaceType::Grass ||
@@ -1991,6 +2001,17 @@ void GameApp::renderRace()
                 // The recorded body carries drift, boost and lean too, so the
                 // replayed karts animate exactly as they did in the race.
                 body = replayBodies_[i];
+            } else if (race_) {
+                // Interpolate between the previous and current fixed sim steps so
+                // the kart glides instead of snapping on each 60 Hz tick.
+                const KartBody& prev = racers[i].controller.previousBody();
+                const f32 a = race_->renderAlpha();
+                body.position = prev.position + (body.position - prev.position) * a;
+                body.yaw = lerpAngle(prev.yaw, body.yaw, a);
+                body.wheelSpin = lerpf(prev.wheelSpin, body.wheelSpin, a);
+                body.steerVisual = lerpf(prev.steerVisual, body.steerVisual, a);
+                body.bodyLean = lerpf(prev.bodyLean, body.bodyLean, a);
+                body.bodyPitch = lerpf(prev.bodyPitch, body.bodyPitch, a);
             }
             if (!inView(body.position, 2.0f)) continue;
             kartVisuals_[i]->render(*renderer_, body);

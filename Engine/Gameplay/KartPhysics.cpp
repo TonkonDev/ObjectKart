@@ -85,6 +85,7 @@ void KartController::reset(const Vec3& position, f32 yaw)
     body_.position = position;
     body_.yaw = wrapPi(yaw);
     body_.surface = SurfaceType::Road;
+    prevBody_ = body_;
 }
 
 void KartController::applyBoost(const KartPhysicsDef& def, int tier)
@@ -103,6 +104,9 @@ void KartController::step(const KartInput& input, const KartPhysicsDef& def, Sur
                           f32 dt)
 {
     if (dt <= 0.0f) return;
+    // Keep the pre-step state so the renderer can interpolate between sim
+    // steps instead of snapping on every fixed 60 Hz tick (visible jitter).
+    prevBody_ = body_;
     body_.surface = surface;
     const SurfaceParams& sp = surfaceParams(surface);
 
