@@ -167,7 +167,7 @@ Content/
     Karts/<id>/<id>.json       # physics, collision, wheel anchors, colours
     Tracks/<id>/<id>.json      # centreline, width, laps, colours
     Items/<id>/<id>.json       # behaviour: projectile | boost | shield
-    Sounds/*.wav              # sound effects (WAV)
+    Sounds/*.ogg              # sound effects (Ogg Vorbis, mono 44.1 kHz)
     Music/*.ogg               # music themes (Ogg Vorbis)
 ```
 

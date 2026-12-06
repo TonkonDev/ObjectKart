@@ -418,7 +418,14 @@ void Race::updateRacer(Racer& racer, const KartInput& input, f32 dt)
     }
 
     if (state_ == RaceState::Racing && !racer.finished) {
-        if (std::fabs(body.forwardSpeed) < 1.3f) {
+        // Only a driver who is actually trying to move can be stuck. A kart
+        // left alone (AFK player, a phone put down, a menu still open) is slow
+        // on purpose; respawning it every few seconds used to shove it a couple
+        // of metres forward for free, which looked like an idle teleport.
+        const bool driving = input.throttle > 0.02f || input.brake > 0.02f ||
+                             std::fabs(input.steering) > 0.02f || input.drift ||
+                             input.driftPressed || input.useItem;
+        if (std::fabs(body.forwardSpeed) < 1.3f && driving) {
             racer.stuckTimer += dt;
         } else {
             racer.stuckTimer = 0.0f;

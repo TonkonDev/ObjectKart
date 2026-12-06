@@ -119,28 +119,30 @@ struct SoundAlias {
 
 const SoundAlias kKartSoundAliases[] = {
     // Engine: one recorded loop per gear, plus the launch variant.
-    {"engine_gear0", "Muscle_Car_Gear0 (Loop).wav"},
-    {"engine_gear0_accel", "Muscle_Car_Gear0_Accelerate (Loop).wav"},
-    {"engine_gear1", "Muscle_Car_Gear1 (Loop).wav"},
-    {"engine_gear2", "Muscle_Car_Gear2 (Loop).wav"},
-    {"engine_gear3", "Muscle_Car_Gear3 (Loop).wav"},
-    {"engine_gear4", "Muscle_Car_Gear4 (Loop).wav"},
-    {"engine_gear5", "Muscle_Car_Gear5 (Loop).wav"},
-    {"engine_gear6", "Muscle_Car_Gear6 (Loop).wav"},
-    {"gearshift_1", "Muscle_Car_ChangeGear-001.wav"},
-    {"gearshift_2", "Muscle_Car_ChangeGear-002.wav"},
-    {"gearshift_3", "Muscle_Car_ChangeGear-003.wav"},
-    {"gearshift_4", "Muscle_Car_ChangeGear-004.wav"},
-    {"gearshift_5", "Muscle_Car_ChangeGear-005.wav"},
+    // The recordings ship as Ogg Vorbis, decoded at their exact length so the
+    // loops stay seamless (a 30 MB WAV set made the web build crawl on mobile).
+    {"engine_gear0", "Muscle_Car_Gear0 (Loop).ogg"},
+    {"engine_gear0_accel", "Muscle_Car_Gear0_Accelerate (Loop).ogg"},
+    {"engine_gear1", "Muscle_Car_Gear1 (Loop).ogg"},
+    {"engine_gear2", "Muscle_Car_Gear2 (Loop).ogg"},
+    {"engine_gear3", "Muscle_Car_Gear3 (Loop).ogg"},
+    {"engine_gear4", "Muscle_Car_Gear4 (Loop).ogg"},
+    {"engine_gear5", "Muscle_Car_Gear5 (Loop).ogg"},
+    {"engine_gear6", "Muscle_Car_Gear6 (Loop).ogg"},
+    {"gearshift_1", "Muscle_Car_ChangeGear-001.ogg"},
+    {"gearshift_2", "Muscle_Car_ChangeGear-002.ogg"},
+    {"gearshift_3", "Muscle_Car_ChangeGear-003.ogg"},
+    {"gearshift_4", "Muscle_Car_ChangeGear-004.ogg"},
+    {"gearshift_5", "Muscle_Car_ChangeGear-005.ogg"},
     // Tyres: one seamless recorded loop carries drift scrub, brake scrub
     // and spin-outs, so those states crossfade in level instead of
     // retriggering a sample.
-    {"tyre_loop", "Grinding (Loop).wav"},
+    {"tyre_loop", "Grinding (Loop).ogg"},
     // Impacts.
-    {"wall_hit", "Crash_Hard-001.wav"},
-    {"wall_hit2", "Crash_Hard-002.wav"},
-    {"collision", "Crash_Hard-003.wav"},
-    {"collision2", "Crash_Hard-004.wav"},
+    {"wall_hit", "Crash_Hard-001.ogg"},
+    {"wall_hit2", "Crash_Hard-002.ogg"},
+    {"collision", "Crash_Hard-003.ogg"},
+    {"collision2", "Crash_Hard-004.ogg"},
 };
 
 } // namespace

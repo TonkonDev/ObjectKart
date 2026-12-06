@@ -33,9 +33,15 @@ bool decodeOggMemory(const unsigned char* data, int length, OggAudio& out,
         return false;
     }
 
-    // Decode in fixed-size chunks. This avoids relying on the stream length
-    // metadata, which is absent in some Ogg files. The interleaved API returns
-    // samples per channel and writes that many shorts for every channel.
+    // Vorbis packets are padded to the encoder's block size. Loops have to wrap
+    // on the exact sample count, so the trailing padding must be dropped: the
+    // stream's granule position is the sample count the encoder was given.
+    // Decoding still happens without relying on this metadata (some streams
+    // carry none), but when it is present it is authoritative.
+    const int declaredSamples = stb_vorbis_stream_length_in_samples(decoder);
+
+    // Decode in fixed-size chunks. The interleaved API returns samples per
+    // channel and writes that many shorts for every channel.
     std::vector<short> interleaved;
     std::vector<short> chunk(static_cast<size_t>(4096) * static_cast<size_t>(channels));
     for (;;) {
@@ -54,7 +60,10 @@ bool decodeOggMemory(const unsigned char* data, int length, OggAudio& out,
 
     // The engine mixer is mono. Downmix by averaging the channels with integer
     // arithmetic; with at most a handful of channels the sum cannot overflow.
-    const size_t frameCount = interleaved.size() / static_cast<size_t>(channels);
+    size_t frameCount = interleaved.size() / static_cast<size_t>(channels);
+    if (declaredSamples > 0 && static_cast<size_t>(declaredSamples) < frameCount) {
+        frameCount = static_cast<size_t>(declaredSamples);
+    }
     out.samples.resize(frameCount);
     for (size_t frame = 0; frame < frameCount; ++frame) {
         int sum = 0;
