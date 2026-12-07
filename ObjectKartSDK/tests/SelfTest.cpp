@@ -6,8 +6,10 @@
 #include "assets/ImageIO.h"
 #include "assets/PngWrite.h"
 #include "core/Character.h"
+#include "core/EngineImport.h"
 #include "core/EnginePack.h"
 #include "core/ImportPlan.h"
+#include "core/Pack.h"
 #include "core/Project.h"
 #include "platform/PathUtil.h"
 
@@ -634,6 +636,163 @@ void testPersonalityValues()
     CHECK(near(roundTrip.aiAggression, 1.22f));
 }
 
+void testPackModel()
+{
+    std::printf("pack model + discovery\n");
+    const std::string packsParent = fsx::join(gBase, "pack_model");
+    CHECK(fsx::createDirectories(packsParent));
+
+    sdk::Pack pack;
+    std::string error;
+    CHECK(pack.create(packsParent, "demo_pack", "Demo Pack", error));
+    pack.description = "A pack made by the SDK.";
+    pack.author = "SDK";
+    pack.dependencies = {"base_pack"};
+    pack.karts = {"Karts/demo/demo.json"};
+    pack.tracks = {"Tracks/demo/demo.json"};
+    pack.items = {"Items/demo/demo.json"};
+    CHECK(pack.save(error));
+
+    const std::string manifestPath = fsx::join(pack.root, "manifest.json");
+    nlohmann::json manifest = nlohmann::json::parse(readBytes(manifestPath));
+    CHECK(manifest["id"] == "demo_pack");
+    CHECK(manifest["description"] == "A pack made by the SDK.");
+    CHECK(manifest["author"] == "SDK");
+    CHECK(manifest["dependencies"].size() == 1);
+    CHECK(manifest["karts"].size() == 1);
+    CHECK(manifest["tracks"].size() == 1);
+    CHECK(manifest["items"].size() == 1);
+
+    // A content JSON dropped into a standard folder is discovered on load and
+    // written back to the manifest on save.
+    const std::string charDir = fsx::join(pack.root, "Characters/hero");
+    CHECK(fsx::createDirectories(charDir));
+    CHECK(fsx::writeTextFile(fsx::join(charDir, "hero.json"),
+                             "{\"schema\":1,\"id\":\"hero\",\"display_name\":\"Hero\"}", error));
+    sdk::Pack reopened;
+    CHECK(reopened.load(pack.root, error));
+    CHECK(reopened.characters.size() == 1);
+    CHECK(reopened.characters[0] == "Characters/hero/hero.json");
+    CHECK(reopened.karts.size() == 1);
+    CHECK(reopened.tracks.size() == 1);
+
+    // Unknown manifest keys are preserved, so future editors can add fields
+    // without an older SDK erasing them.
+    manifest = nlohmann::json::parse(readBytes(manifestPath));
+    manifest["future_field"] = "keep me";
+    CHECK(fsx::writeTextFile(manifestPath, manifest.dump(2), error));
+    CHECK(reopened.load(pack.root, error));
+    reopened.description = "Updated description.";
+    CHECK(reopened.save(error));
+    const nlohmann::json updated = nlohmann::json::parse(readBytes(manifestPath));
+    CHECK(updated["future_field"] == "keep me");
+    CHECK(updated["description"] == "Updated description.");
+
+    // Discovery finds packs in Content/Packs and Content/Mods.
+    const std::string contentRoot = fsx::join(gBase, "pack_content");
+    CHECK(fsx::createDirectories(fsx::join(contentRoot, "Packs/demo_pack")));
+    CHECK(fsx::createDirectories(fsx::join(contentRoot, "Mods/mod_pack")));
+    CHECK(fsx::writeTextFile(fsx::join(contentRoot, "Packs/demo_pack/manifest.json"),
+                             "{\"schema\":1,\"id\":\"demo_pack\",\"name\":\"Demo\"}", error));
+    CHECK(fsx::writeTextFile(fsx::join(contentRoot, "Mods/mod_pack/manifest.json"),
+                             "{\"schema\":1,\"id\":\"mod_pack\",\"name\":\"Mod\"}", error));
+    const std::vector<std::string> found = sdk::Pack::discover(contentRoot);
+    CHECK(found.size() == 2);
+}
+
+void testEngineImportAndManifestMerge()
+{
+    std::printf("engine character import + manifest merge\n");
+    std::string error;
+    const std::string packDir = fsx::join(gBase, "engine_pack");
+    const std::string charDir = fsx::join(packDir, "Characters/hero");
+    CHECK(fsx::createDirectories(charDir));
+
+    // 4x4 frames of 16x16 px = 16 body frames.
+    const std::string atlasPath = fsx::join(charDir, "hero_atlas.png");
+    CHECK(makePng(atlasPath, 64, 64, 12));
+
+    nlohmann::ordered_json engine;
+    engine["schema"] = 1;
+    engine["id"] = "engine.hero";
+    engine["display_name"] = "Engine Hero";
+    engine["description"] = "Imported from content.";
+    engine["kart"] = "bfatr.kart.standard";
+    engine["height"] = 1.1;
+    engine["ai_skill"] = 1.02;
+    engine["ai_aggression"] = 0.9;
+    nlohmann::ordered_json sprites;
+    sprites["atlas_width"] = 64;
+    sprites["atlas_height"] = 64;
+    sprites["frame_width"] = 16;
+    sprites["frame_height"] = 16;
+    sprites["columns"] = 4;
+    sprites["atlas_file"] = "hero_atlas.png";
+    sprites["pivot"] = nlohmann::ordered_json::array({0.5, 0.9});
+    sprites["body"] = nlohmann::ordered_json::array();
+    sprites["emotions"] = nlohmann::ordered_json::object();
+    for (int i = 0; i < 16; ++i) sprites["body"].push_back(i);
+    sprites["emotions"]["normal"] = sprites["body"];
+    sprites["emotions"]["happy"] = sprites["body"];
+    engine["sprites"] = sprites;
+    CHECK(fsx::writeTextFile(fsx::join(charDir, "hero.json"), engine.dump(2), error));
+
+    const std::string manifestPath = fsx::join(packDir, "manifest.json");
+    CHECK(fsx::writeTextFile(manifestPath,
+                             R"({"schema":1,"id":"engine_pack","name":"Engine Pack","version":"2.0.0","game_version":"0.1.0","description":"Keep this","future_field":42,"characters":["Characters/hero/hero.json"],"karts":[],"tracks":["Tracks/demo/demo.json"],"items":[]})",
+                             error));
+
+    const std::string work = fsx::join(gBase, "engine_import_work");
+    sdk::Character imported;
+    sdk::EngineCharacterImportResult result;
+    CHECK(sdk::importEngineCharacter(packDir, "Characters/hero/hero.json", work, imported, result,
+                                     error));
+    CHECK(result.characterId == "engine.hero");
+    CHECK(result.atlasFileName == "hero_atlas.png");
+    CHECK(result.kartId == "bfatr.kart.standard");
+    CHECK(imported.id == "engine.hero");
+    CHECK(imported.name == "Engine Hero");
+    CHECK(imported.description == "Imported from content.");
+    CHECK(imported.importedCount(Emotion::Normal) == 16);
+    CHECK(imported.importedCount(Emotion::Happy) == 16);
+    CHECK(near(imported.defaultPivotV, 0.9f));
+    CHECK(fsx::exists(fsx::join(work, "character.json")));
+    CHECK(fsx::exists(fsx::join(work, "sprites/normal/normal_00.png")));
+
+    Project project;
+    project.root = work;
+    project.character = imported;
+    CHECK(project.save(error));
+
+    sdk::EnginePackOptions options;
+    options.packId = "engine_pack";
+    options.packName = "Engine Pack";
+    options.packVersion = "2.0.0";
+    options.packGameVersion = "0.1.0";
+    options.characterId = result.characterId;
+    options.characterPath = result.characterRelativePath;
+    options.atlasFileName = result.atlasFileName;
+    options.kartId = result.kartId;
+    sdk::EnginePackResult exported;
+    CHECK(project.exportEnginePack(packDir, options, exported, error));
+    CHECK(exported.characterJsonPath == fsx::join(charDir, "hero.json"));
+
+    const nlohmann::json rewritten = nlohmann::json::parse(readBytes(manifestPath));
+    CHECK(rewritten["description"] == "Keep this");
+    CHECK(rewritten["future_field"] == 42);
+    CHECK(rewritten["tracks"].size() == 1);
+    CHECK(rewritten["characters"].size() == 1);
+    CHECK(rewritten["version"] == "2.0.0");
+
+    const nlohmann::json exportedCharacter =
+        nlohmann::json::parse(readBytes(fsx::join(charDir, "hero.json")));
+    CHECK(exportedCharacter["id"] == "engine.hero");
+    CHECK(exportedCharacter["description"] == "Imported from content.");
+    CHECK(exportedCharacter["kart"] == "bfatr.kart.standard");
+    CHECK(exportedCharacter["sprites"]["atlas_file"] == "hero_atlas.png");
+    CHECK(fsx::exists(atlasPath));
+}
+
 void testUndoStack()
 {
     std::printf("undo history\n");
@@ -663,7 +822,7 @@ int main()
         return 1;
     }
 
-    std::printf("Character Sprite SDK self tests\n");
+    std::printf("ObjectKart SDK self tests\n");
     std::printf("working folder: %s\n\n", gBase.c_str());
 
     testDirectionMapping();
@@ -675,6 +834,8 @@ int main()
     testAtlasPacking();
     testNonAsciiPathsAndCorruption();
     testPersonalityValues();
+    testPackModel();
+    testEngineImportAndManifestMerge();
     testUndoStack();
 
     removeTree(gBase);

@@ -60,6 +60,11 @@ public:
 
     const SpriteInfo& GetSprite(Emotion emotion, int direction) const;
     int LoadedCount() const;
+
+    // Direction of the sprite actually returned by GetSprite when the requested
+    // slot is missing (the closest present slot). -1 when the slot itself is
+    // present or no sprite is available at all.
+    int ResolvedDirection(Emotion emotion, int direction) const;
     const std::string& Root() const { return root_; }
     const std::string& Name() const { return name_; }
     const std::string& Description() const { return description_; }

@@ -34,6 +34,8 @@ add_library(sdkcore STATIC
     src/core/Project.cpp
     src/core/ImportPlan.cpp
     src/core/EnginePack.cpp
+    src/core/EngineImport.cpp
+    src/core/Pack.cpp
     src/assets/ImageIO.cpp
     src/assets/PngWrite.cpp
     src/platform/PathUtil.cpp

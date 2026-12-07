@@ -181,15 +181,21 @@ void testContent(Context& ctx, const std::string& contentRoot)
     OK_CHECK(ctx, !content.items().empty());
     OK_CHECK(ctx, content.packs().size() >= 1);
 
-    // IDs are namespaced and unique.
+    // IDs are unique; base-pack characters also use namespaced IDs and the
+    // original 16-column sheet layout.
     for (size_t i = 0; i < content.characters().size(); ++i) {
         const CharacterDef& character = content.characters()[i];
-        OK_CHECK(ctx, character.id.find('.') != std::string::npos);
         OK_CHECK(ctx, !character.displayName.empty());
-        OK_CHECK(ctx, character.sprite.hasAtlas());
-        OK_CHECK(ctx, character.sprite.body.size() == 16);
-        OK_CHECK(ctx, character.sprite.columns == 16);
         OK_CHECK(ctx, content.findKart(character.kartId) != nullptr);
+        // The base pack ships full atlases with namespaced IDs. SDK-exported or
+        // hand-made packs may intentionally use a placeholder or a different
+        // sheet layout, so those constraints are base-pack specific.
+        if (character.packId == "bfatr") {
+            OK_CHECK(ctx, character.id.find('.') != std::string::npos);
+            OK_CHECK(ctx, character.sprite.hasAtlas());
+            OK_CHECK(ctx, character.sprite.body.size() == 16);
+            OK_CHECK(ctx, character.sprite.columns == 16);
+        }
         // The kart's character_mount is the seat; a character mount is only a
         // tweak on top of it, so nobody hovers above the kart.
         if (const KartDef* kart = content.findKart(character.kartId)) {
@@ -931,6 +937,45 @@ void testInvalidContent(Context& ctx)
         if (error.find("broken.json") != std::string::npos) pathReported = true;
     }
     OK_CHECK(ctx, pathReported);
+
+    // A pack folder is self-describing: definitions dropped into the standard
+    // subfolders load without manifest lists and without Base/packs.json.
+    const std::string autoBase = joinPaths(std::getenv("TEMP") ? std::getenv("TEMP") : ".",
+                                           "objectkart_selftest_autodetect");
+    makeDirectory(autoBase);
+    makeDirectory(joinPaths(autoBase, "Base"));
+    makeDirectory(joinPaths(autoBase, "Packs"));
+    makeDirectory(joinPaths(autoBase, "Packs/AUTO"));
+    makeDirectory(joinPaths(autoBase, "Packs/AUTO/Characters"));
+    makeDirectory(joinPaths(autoBase, "Packs/AUTO/Karts"));
+    makeDirectory(joinPaths(autoBase, "Packs/AUTO/Tracks"));
+    makeDirectory(joinPaths(autoBase, "Packs/AUTO/Items"));
+    const std::string autoManifest =
+        R"({"schema":1,"id":"auto","name":"AUTO","version":"1","game_version":"1"})";
+    const std::string autoCharacter =
+        R"({"schema":1,"id":"test.character.auto","display_name":"A","kart":"test.kart.auto"})";
+    const std::string autoKart =
+        R"({"schema":1,"id":"test.kart.auto","display_name":"K","physics":{"max_speed":20}})";
+    const std::string autoTrack =
+        R"({"schema":1,"id":"test.track.auto","display_name":"T","width":10,
+        "centerline":[[0,0],[0,40],[40,40],[40,0]]})";
+    const std::string autoItem =
+        R"({"schema":1,"id":"test.item.auto","display_name":"I","behaviour":"boost"})";
+    bool autoWritten = writeTextFile(joinPaths(autoBase, "Base/brand.json"), brand);
+    autoWritten &= writeTextFile(joinPaths(autoBase, "Packs/AUTO/manifest.json"), autoManifest);
+    autoWritten &= writeTextFile(joinPaths(autoBase, "Packs/AUTO/Characters/x.json"), autoCharacter);
+    autoWritten &= writeTextFile(joinPaths(autoBase, "Packs/AUTO/Karts/x.json"), autoKart);
+    autoWritten &= writeTextFile(joinPaths(autoBase, "Packs/AUTO/Tracks/x.json"), autoTrack);
+    autoWritten &= writeTextFile(joinPaths(autoBase, "Packs/AUTO/Items/x.json"), autoItem);
+    OK_CHECK(ctx, autoWritten);
+    if (autoWritten) {
+        ContentRegistry autoContent;
+        OK_CHECK(ctx, autoContent.load(autoBase));
+        OK_CHECK(ctx, autoContent.findCharacter("test.character.auto") != nullptr);
+        OK_CHECK(ctx, autoContent.findKart("test.kart.auto") != nullptr);
+        OK_CHECK(ctx, autoContent.findTrack("test.track.auto") != nullptr);
+        OK_CHECK(ctx, autoContent.findItem("test.item.auto") != nullptr);
+    }
 }
 
 // Records the parameters the audio director asks for, so mixing and smoothing

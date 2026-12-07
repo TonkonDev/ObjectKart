@@ -303,12 +303,34 @@ bool SDLPlatform::init(const PlatformConfig& config)
     char* basePath = SDL_GetBasePath();
     if (basePath) {
         const std::string candidate = fileio::join(basePath, "Content");
-        if (fileio::exists(fileio::join(candidate, "Base/packs.json"))) contentRoot_ = candidate;
+        bool hasContent = fileio::exists(fileio::join(candidate, "Base/packs.json"));
+        if (!hasContent) {
+            for (const fileio::DirEntry& entry : fileio::listDirectory(fileio::join(candidate, "Packs"))) {
+                if (!entry.isDirectory) continue;
+                if (fileio::exists(fileio::join(fileio::join(fileio::join(candidate, "Packs"), entry.name),
+                                                "manifest.json"))) {
+                    hasContent = true;
+                    break;
+                }
+            }
+        }
+        if (hasContent) contentRoot_ = candidate;
         SDL_free(basePath);
     }
     if (contentRoot_.empty()) {
         contentRoot_ = config.contentRoot;
-        if (!fileio::exists(fileio::join(contentRoot_, "Base/packs.json"))) {
+        bool hasContent = fileio::exists(fileio::join(contentRoot_, "Base/packs.json"));
+        if (!hasContent) {
+            for (const fileio::DirEntry& entry : fileio::listDirectory(fileio::join(contentRoot_, "Packs"))) {
+                if (!entry.isDirectory) continue;
+                if (fileio::exists(fileio::join(fileio::join(fileio::join(contentRoot_, "Packs"), entry.name),
+                                                "manifest.json"))) {
+                    hasContent = true;
+                    break;
+                }
+            }
+        }
+        if (!hasContent) {
             log::warn("content root not found at '" + contentRoot_ + "'");
         }
     }

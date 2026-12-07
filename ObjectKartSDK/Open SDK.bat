@@ -1,5 +1,5 @@
 @echo off
-rem Launches the compiled Character Sprite SDK.
+rem Launches the compiled ObjectKart SDK.
 setlocal
 cd /d "%~dp0"
 

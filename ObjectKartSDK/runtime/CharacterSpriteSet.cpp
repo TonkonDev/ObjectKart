@@ -198,12 +198,49 @@ bool CharacterSpriteSet::Load(const std::string& characterDirectory, std::string
     return true;
 }
 
+namespace {
+
+int nearestPresentDirection(const std::array<SpriteInfo, kCharacterDirections>& slots,
+                            int direction)
+{
+    for (int radius = 0; radius <= kCharacterDirections / 2; ++radius) {
+        const int before = (direction - radius + kCharacterDirections) % kCharacterDirections;
+        if (slots[static_cast<size_t>(before)].present) return before;
+        const int after = (direction + radius) % kCharacterDirections;
+        if (slots[static_cast<size_t>(after)].present) return after;
+    }
+    return -1;
+}
+
+} // namespace
+
 const SpriteInfo& CharacterSpriteSet::GetSprite(Emotion emotion, int direction) const
 {
     const int e = static_cast<int>(emotion);
     if (e < 0 || e >= kCharacterEmotions) return missing_;
     if (direction < 0 || direction >= kCharacterDirections) return missing_;
-    return sprites_[static_cast<size_t>(e)][static_cast<size_t>(direction)];
+    const SpriteInfo& slot = sprites_[static_cast<size_t>(e)][static_cast<size_t>(direction)];
+    if (slot.present) return slot;
+
+    // The character does not have a sprite for this exact angle: reuse the
+    // closest one it does have, so an incomplete character still draws every
+    // view instead of a hole.
+    const int nearest = nearestPresentDirection(sprites_[static_cast<size_t>(e)], direction);
+    if (nearest >= 0) {
+        return sprites_[static_cast<size_t>(e)][static_cast<size_t>(nearest)];
+    }
+    return missing_;
+}
+
+int CharacterSpriteSet::ResolvedDirection(Emotion emotion, int direction) const
+{
+    const int e = static_cast<int>(emotion);
+    if (e < 0 || e >= kCharacterEmotions) return -1;
+    if (direction < 0 || direction >= kCharacterDirections) return -1;
+    if (sprites_[static_cast<size_t>(e)][static_cast<size_t>(direction)].present) return -1;
+    const int nearest = nearestPresentDirection(sprites_[static_cast<size_t>(e)], direction);
+    if (nearest >= 0) return nearest;
+    return -1;
 }
 
 int CharacterSpriteSet::LoadedCount() const

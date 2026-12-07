@@ -120,13 +120,13 @@ void App::frame()
     if (mainHeight < 240.0f) mainHeight = 240.0f;
 
     if (project_.dirty) {
-        const std::string title = std::string("ObjectKart - Character Sprite SDK  |  ") +
+        const std::string title = std::string("ObjectKart SDK  |  ") +
                                   (project_.character.name.empty() ? project_.character.id
                                                                    : project_.character.name) +
                                   " *";
         SDL_SetWindowTitle(window_, title.c_str());
     } else {
-        SDL_SetWindowTitle(window_, "ObjectKart - Character Sprite SDK");
+        SDL_SetWindowTitle(window_, "ObjectKart SDK");
     }
 
     // Global shortcuts (ignored while typing into a field).
@@ -217,6 +217,8 @@ void App::frame()
     drawBulkImportWindow();
     drawExportConfirm();
     drawExportDone();
+    drawPackEditor();
+    drawNewPackWindow();
     drawExitPrompt();
 
     ImGui::End();
@@ -231,6 +233,14 @@ void App::drawToolbar(float width)
     ImGui::BeginChild("##toolbar", ImVec2(width, 46.0f), ImGuiChildFlags_Border,
                       ImGuiWindowFlags_NoScrollbar);
 
+    if (ImGui::Button("Pack Editor")) {
+        if (packFolders_.empty()) refreshPackList();
+        packEditorOpen_ = true;
+    }
+    ImGui::SameLine();
+    ImGui::TextColored(kMuted, "|");
+    ImGui::SameLine();
+
     if (ImGui::Button("New")) showNewCharacter_ = true;
     ImGui::SameLine();
     if (ImGui::Button("Open")) openProject();
@@ -240,7 +250,7 @@ void App::drawToolbar(float width)
     ImGui::SameLine();
     if (ImGui::Button("Save As")) saveProject(true);
     ImGui::SameLine();
-    if (ImGui::Button("Export")) exportProject();
+    if (ImGui::Button(linkedPackRoot_.empty() ? "Export" : "Export to Pack")) exportProject();
     ImGui::EndDisabled();
 
     ImGui::SameLine();

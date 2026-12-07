@@ -24,6 +24,16 @@ struct EnginePackOptions {
     std::string packId;   // folder + manifest id, e.g. "my_pack"
     std::string packName; // display name of the pack
     std::string kartId;   // optional; the game falls back to its first kart
+
+    // Optional overrides used when writing back into an existing pack. They
+    // keep the original file names and ids instead of sanitising them again.
+    std::string characterId;
+    std::string characterPath;   // relative to pack root, e.g. Characters/racer/racer.json
+    std::string atlasFileName;
+
+    // Optional manifest values. Empty leaves an existing pack's value alone.
+    std::string packVersion;
+    std::string packGameVersion;
 };
 
 struct EnginePackResult {
@@ -33,6 +43,7 @@ struct EnginePackResult {
     std::string atlasPath;
     std::string atlasFileName;
     std::string characterId;
+    std::string characterRelativePath;
     int frameWidth = 0;
     int frameHeight = 0;
     int columns = 0;
@@ -65,8 +76,8 @@ bool writeEnginePack(const Character& character, const std::string& sourceRoot,
 // "<repo>/Content" found by walking up from the executable; empty when missing.
 std::string findGameContentRoot();
 
-// Copies a built pack into <contentRoot>/Packs/<packId> and registers that folder
-// in <contentRoot>/Base/packs.json so the next game start loads it.
+// Copies a built pack into <contentRoot>/Packs/<packId>. The game auto-detects
+// packs there; Base/packs.json is updated only when it already exists.
 bool installEnginePack(const std::string& packDirectory, const std::string& contentRoot,
                        const std::string& packId, std::string& error);
 

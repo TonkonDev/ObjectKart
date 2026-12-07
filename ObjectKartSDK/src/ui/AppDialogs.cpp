@@ -4,6 +4,7 @@
 #include "ui/App.h"
 
 #include "assets/ImageIO.h"
+#include "core/EngineImport.h"
 #include "platform/FileDialog.h"
 #include "platform/PathUtil.h"
 
@@ -15,6 +16,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <sstream>
 
 namespace sdk {
 namespace {
@@ -24,6 +26,38 @@ const ImVec4 kGood(0.42f, 0.80f, 0.50f, 1.0f);
 const ImVec4 kWarn(0.95f, 0.72f, 0.30f, 1.0f);
 const ImVec4 kBad(0.92f, 0.42f, 0.40f, 1.0f);
 const ImVec4 kMuted(0.55f, 0.58f, 0.63f, 1.0f);
+
+ImTextureID toTex(unsigned int texture)
+{
+    return reinterpret_cast<ImTextureID>(static_cast<intptr_t>(texture));
+}
+
+std::string joinLines(const std::vector<std::string>& lines)
+{
+    std::string text;
+    for (const std::string& line : lines) {
+        if (!text.empty()) text += "\n";
+        text += line;
+    }
+    return text;
+}
+
+std::vector<std::string> splitLines(const char* text)
+{
+    std::vector<std::string> lines;
+    std::istringstream stream(text ? text : "");
+    std::string line;
+    while (std::getline(stream, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+            line.pop_back();
+        }
+        size_t start = 0;
+        while (start < line.size() && (line[start] == ' ' || line[start] == '\t')) ++start;
+        line = line.substr(start);
+        if (!line.empty()) lines.push_back(line);
+    }
+    return lines;
+}
 
 int freeDirection(const std::vector<App::BulkRow>& rows, int emotion)
 {
@@ -189,6 +223,7 @@ void App::saveProject(bool saveAs)
 bool App::loadProject(const std::string& folder, std::string& error)
 {
     if (!project_.open(folder, error)) return false;
+    clearLinkedPack();
     textures_.clear();
     reportDirty_ = true;
     fit2D_ = true;
@@ -211,6 +246,7 @@ void App::newProjectNow()
         setStatus("Could not create character: " + error);
         return;
     }
+    clearLinkedPack();
     textures_.clear();
     reportDirty_ = true;
     emotion_ = Emotion::Normal;
@@ -230,6 +266,11 @@ void App::exportProject()
         setStatus("Import at least one sprite before exporting.");
         return;
     }
+    if (!linkedPackRoot_.empty() &&
+        fsx::exists(fsx::join(linkedPackRoot_, "manifest.json"))) {
+        doExport(linkedPackRoot_);
+        return;
+    }
     std::string folder;
     if (!pickFolder(folder, "Choose where to export the game pack")) return;
     pendingExportFolder_ = folder;
@@ -247,12 +288,43 @@ bool App::doExport(const std::string& directory)
     options.packId = sanitizePackId(packIdEdit_);
     options.packName = packNameEdit_;
 
+    const bool toLinkedPack =
+        !linkedPackRoot_.empty() &&
+        fsx::absolute(directory) == fsx::absolute(linkedPackRoot_);
+    std::string packDirectory = fsx::join(directory, options.packId);
+    Pack targetPack;
+    if (toLinkedPack) {
+        packDirectory = linkedPackRoot_;
+        std::string loadError;
+        if (!targetPack.load(linkedPackRoot_, loadError) && packOpen_ &&
+            fsx::absolute(pack_.root) == fsx::absolute(linkedPackRoot_)) {
+            targetPack = pack_;
+        }
+        if (!targetPack.id.empty()) {
+            options.packId = targetPack.id;
+            options.packName = targetPack.name;
+            options.packVersion = targetPack.version;
+            options.packGameVersion = targetPack.gameVersion;
+        }
+        options.characterId = linkedCharacterId_;
+        options.characterPath = linkedCharacterPath_;
+        options.atlasFileName = linkedAtlasFileName_;
+        options.kartId = linkedKartId_;
+    }
+
     EnginePackResult result;
     std::string error;
-    const std::string packDirectory = fsx::join(directory, options.packId);
     if (!project_.exportEnginePack(packDirectory, options, result, error)) {
         setStatus("Export failed: " + error);
         return false;
+    }
+    if (toLinkedPack) {
+        linkedCharacterPath_ = result.characterRelativePath;
+        linkedCharacterId_ = result.characterId;
+        linkedAtlasFileName_ = result.atlasFileName;
+        if (packOpen_ && fsx::absolute(pack_.root) == fsx::absolute(packDirectory)) {
+            openPackRoot(packDirectory);
+        }
     }
 
     std::string report = "Sprite sheet \"" + result.atlasFileName + "\"\n" +
@@ -267,14 +339,14 @@ bool App::doExport(const std::string& directory)
     if (installToGame_) {
         if (gameContentRoot_.empty()) {
             report += "\nThe game's Content folder was not found, so nothing was installed.\n"
-                      "Use Open in the game folder or copy the pack into Content/Packs and add it "
-                      "to Content/Base/packs.json.";
+                      "Use Open in the game folder or copy the pack into Content/Packs; "
+                      "packs there are detected automatically.";
         } else if (!installEnginePack(packDirectory, gameContentRoot_, options.packId, error)) {
             report += "\nInstall into the game failed: " + error;
         } else {
             report += "\nInstalled into the game:\n" +
                       fsx::join(fsx::join(gameContentRoot_, "Packs"), options.packId) +
-                      "\nand registered in Content/Base/packs.json.\n"
+                      "\nThe game detects packs in Content/Packs automatically.\n"
                       "Restart the game to see the character in the racer list.";
             if (gameContentRoot_.find("Build") != std::string::npos) {
                 report += "\n\nNote: building the game copies the repository Content over "
@@ -757,6 +829,477 @@ void App::drawExportConfirm()
     ImGui::SameLine();
     if (ImGui::Button("Cancel", ImVec2(110.0f, 30.0f))) {
         showExportConfirm_ = false;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+// ---------------------------------------------------------------------------
+// Pack editor
+// ---------------------------------------------------------------------------
+
+void App::refreshPackList()
+{
+    if (gameContentRoot_.empty()) gameContentRoot_ = findGameContentRoot();
+    packFolders_ = Pack::discover(gameContentRoot_);
+    if (packFolders_.empty()) {
+        packFolders_ = Pack::discover(fsx::join(fsx::currentDirectory(), "Content"));
+    }
+}
+
+void App::clearLinkedPack()
+{
+    linkedPackRoot_.clear();
+    linkedCharacterPath_.clear();
+    linkedAtlasFileName_.clear();
+    linkedKartId_.clear();
+    linkedCharacterId_.clear();
+}
+
+void App::syncPackEditors()
+{
+    std::snprintf(packEditorIdEdit_, sizeof(packEditorIdEdit_), "%s", pack_.id.c_str());
+    std::snprintf(packEditorNameEdit_, sizeof(packEditorNameEdit_), "%s", pack_.name.c_str());
+    std::snprintf(packVersionEdit_, sizeof(packVersionEdit_), "%s", pack_.version.c_str());
+    std::snprintf(packGameVersionEdit_, sizeof(packGameVersionEdit_), "%s",
+                  pack_.gameVersion.c_str());
+    std::snprintf(packAuthorEdit_, sizeof(packAuthorEdit_), "%s", pack_.author.c_str());
+    std::snprintf(packDescriptionEdit_, sizeof(packDescriptionEdit_), "%s",
+                  pack_.description.c_str());
+    std::snprintf(packSoundsEdit_, sizeof(packSoundsEdit_), "%s", pack_.sounds.c_str());
+    std::snprintf(packMusicEdit_, sizeof(packMusicEdit_), "%s", pack_.music.c_str());
+
+    const std::string dependencies = joinLines(pack_.dependencies);
+    std::snprintf(packDependenciesEdit_, sizeof(packDependenciesEdit_), "%s", dependencies.c_str());
+    const std::string characters = joinLines(pack_.characters);
+    std::snprintf(packCharactersEdit_, sizeof(packCharactersEdit_), "%s", characters.c_str());
+    const std::string karts = joinLines(pack_.karts);
+    std::snprintf(packKartsEdit_, sizeof(packKartsEdit_), "%s", karts.c_str());
+    const std::string tracks = joinLines(pack_.tracks);
+    std::snprintf(packTracksEdit_, sizeof(packTracksEdit_), "%s", tracks.c_str());
+    const std::string items = joinLines(pack_.items);
+    std::snprintf(packItemsEdit_, sizeof(packItemsEdit_), "%s", items.c_str());
+}
+
+void App::openPackRoot(const std::string& folder)
+{
+    std::string error;
+    if (!pack_.load(folder, error)) {
+        packStatus_ = "Open pack failed: " + error;
+        return;
+    }
+    packOpen_ = true;
+    packDirty_ = false;
+    syncPackEditors();
+    packStatus_ = "Opened " + pack_.name;
+}
+
+void App::savePackEditor()
+{
+    if (!packOpen_) return;
+    pack_.id = packEditorIdEdit_;
+    pack_.name = packEditorNameEdit_;
+    pack_.version = packVersionEdit_;
+    pack_.gameVersion = packGameVersionEdit_;
+    pack_.author = packAuthorEdit_;
+    pack_.description = packDescriptionEdit_;
+    pack_.sounds = packSoundsEdit_;
+    pack_.music = packMusicEdit_;
+    pack_.dependencies = splitLines(packDependenciesEdit_);
+    pack_.characters = splitLines(packCharactersEdit_);
+    pack_.karts = splitLines(packKartsEdit_);
+    pack_.tracks = splitLines(packTracksEdit_);
+    pack_.items = splitLines(packItemsEdit_);
+
+    if (pack_.id.empty()) {
+        packStatus_ = "Pack id cannot be empty.";
+        return;
+    }
+    std::string error;
+    if (!pack_.save(error)) {
+        packStatus_ = "Save failed: " + error;
+        return;
+    }
+    packDirty_ = false;
+    packStatus_ = "Saved " + fsx::join(pack_.root, "manifest.json");
+    refreshPackList();
+    setStatus(packStatus_);
+}
+
+void App::newPackNow()
+{
+    std::string error;
+    if (!pack_.create(std::string(newPackFolder_), newPackId_, newPackName_, error)) {
+        packStatus_ = "Could not create pack: " + error;
+        return;
+    }
+    packOpen_ = true;
+    packDirty_ = false;
+    syncPackEditors();
+    showNewPack_ = false;
+    packStatus_ = "Created " + pack_.name;
+    refreshPackList();
+    ImGui::CloseCurrentPopup();
+}
+
+void App::choosePackImage(bool coverImage)
+{
+    if (!packOpen_) return;
+    std::string file;
+    if (!openImageFile(file, coverImage ? "Choose pack cover" : "Choose pack icon")) return;
+    std::string error;
+    if (!pack_.setImage(coverImage, file, error)) {
+        packStatus_ = error;
+        return;
+    }
+    packDirty_ = true;
+    textures_.clear();
+    packStatus_ = std::string(coverImage ? "Cover" : "Icon") + " set to " + fsx::fileName(file);
+}
+
+void App::addCurrentCharacterToPack()
+{
+    if (!packOpen_) {
+        packStatus_ = "Open a pack first.";
+        return;
+    }
+    if (project_.root.empty() || project_.character.importedCount() == 0) {
+        packStatus_ = "Open or create a character with sprites first.";
+        return;
+    }
+
+    EnginePackOptions options;
+    options.packId = pack_.id;
+    options.packName = pack_.name;
+    options.packVersion = pack_.version;
+    options.packGameVersion = pack_.gameVersion;
+    if (!linkedPackRoot_.empty() &&
+        fsx::absolute(linkedPackRoot_) == fsx::absolute(pack_.root)) {
+        options.characterId = linkedCharacterId_;
+        options.characterPath = linkedCharacterPath_;
+        options.atlasFileName = linkedAtlasFileName_;
+        options.kartId = linkedKartId_;
+    }
+
+    EnginePackResult result;
+    std::string error;
+    if (!project_.exportEnginePack(pack_.root, options, result, error)) {
+        packStatus_ = "Add character failed: " + error;
+        return;
+    }
+
+    linkedPackRoot_ = pack_.root;
+    linkedCharacterPath_ = result.characterRelativePath;
+    linkedCharacterId_ = result.characterId;
+    linkedAtlasFileName_ = result.atlasFileName;
+    linkedKartId_ = options.kartId;
+    openPackRoot(pack_.root);
+    packStatus_ = "Character written into " + pack_.name + ".";
+    setStatus(packStatus_);
+}
+
+void App::editCharacterFromPack(const std::string& relativePath)
+{
+    if (!packOpen_ || relativePath.empty()) return;
+    const std::string work = fsx::join(fsx::join(pack_.root, ".sdk"),
+                                       fsx::sanitizeName(relativePath));
+    Character imported;
+    EngineCharacterImportResult result;
+    std::string error;
+    if (!importEngineCharacter(pack_.root, relativePath, work, imported, result, error)) {
+        packStatus_ = "Edit character failed: " + error;
+        return;
+    }
+
+    project_.character = imported;
+    project_.root = result.projectRoot;
+    project_.dirty = false;
+    project_.lastError.clear();
+    project_.clearHistory();
+    textures_.clear();
+    reportDirty_ = true;
+    fit2D_ = true;
+    emotion_ = Emotion::Normal;
+    selectDirection(0);
+
+    linkedPackRoot_ = result.sourcePackRoot;
+    linkedCharacterPath_ = result.characterRelativePath;
+    linkedCharacterId_ = result.characterId;
+    linkedAtlasFileName_ = result.atlasFileName;
+    linkedKartId_ = result.kartId;
+    packEditorOpen_ = false;
+    setStatus("Editing " + imported.name + " from " + pack_.name +
+              ". Export writes back to the same pack.");
+}
+
+void App::drawPackEditor()
+{
+    if (!packEditorOpen_) return;
+    ImGui::SetNextWindowSize(ImVec2(1180.0f, 760.0f), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Pack Editor", &packEditorOpen_)) {
+        ImGui::End();
+        return;
+    }
+
+    if (ImGui::Button("New pack...")) showNewPack_ = true;
+    ImGui::SameLine();
+    if (ImGui::Button("Open folder...")) {
+        std::string folder;
+        if (pickFolder(folder, "Open pack folder")) openPackRoot(folder);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Refresh")) {
+        refreshPackList();
+        packStatus_ = "Pack list refreshed.";
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!packOpen_);
+    if (ImGui::Button("Save pack")) savePackEditor();
+    ImGui::EndDisabled();
+    if (!packStatus_.empty()) {
+        ImGui::SameLine();
+        ImGui::TextColored(kMuted, "%s", packStatus_.c_str());
+    }
+    ImGui::Separator();
+
+    ImGui::BeginChild("##packList", ImVec2(280.0f, 0.0f), ImGuiChildFlags_Border);
+    ImGui::TextColored(kAccent, "Packs in Content");
+    ImGui::TextWrapped("%s", gameContentRoot_.empty() ? "Content folder not found"
+                                                       : gameContentRoot_.c_str());
+    ImGui::Spacing();
+    if (packFolders_.empty()) {
+        ImGui::TextColored(kMuted, "No packs found. Create one or open a folder.");
+    }
+    for (const std::string& folder : packFolders_) {
+        const bool selected =
+            packOpen_ && fsx::absolute(pack_.root) == fsx::absolute(folder);
+        ImGui::PushID(folder.c_str());
+        if (ImGui::Selectable(fsx::baseName(folder).c_str(), selected)) openPackRoot(folder);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", folder.c_str());
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+    ImGui::SameLine();
+
+    ImGui::BeginChild("##packBody", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Border);
+    if (!packOpen_) {
+        ImGui::TextWrapped("Select a pack on the left, open a pack folder, or create a new pack. "
+                           "Existing packs under Content are discovered automatically.");
+        ImGui::Spacing();
+        ImGui::TextColored(kMuted, "Future kart and track editors can add their JSON files to the "
+                                   "content lists below.");
+        ImGui::EndChild();
+        ImGui::End();
+        return;
+    }
+
+    ImGui::TextColored(kAccent, "%s", pack_.name.empty() ? pack_.id.c_str() : pack_.name.c_str());
+    ImGui::TextColored(kMuted, "%s", pack_.root.c_str());
+    ImGui::Separator();
+
+    ImGui::TextColored(kMuted, "Pack id (manifest id)");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputText("##packEditorId", packEditorIdEdit_, sizeof(packEditorIdEdit_))) {
+        packDirty_ = true;
+    }
+    ImGui::TextColored(kMuted, "Display name");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputText("##packEditorName", packEditorNameEdit_, sizeof(packEditorNameEdit_))) {
+        packDirty_ = true;
+    }
+
+    ImGui::Columns(3, "##packMeta", false);
+    ImGui::TextColored(kMuted, "Version");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputText("##packVersion", packVersionEdit_, sizeof(packVersionEdit_))) packDirty_ = true;
+    ImGui::NextColumn();
+    ImGui::TextColored(kMuted, "Game version");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputText("##packGameVersion", packGameVersionEdit_, sizeof(packGameVersionEdit_))) packDirty_ = true;
+    ImGui::NextColumn();
+    ImGui::TextColored(kMuted, "Author");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputText("##packAuthor", packAuthorEdit_, sizeof(packAuthorEdit_))) packDirty_ = true;
+    ImGui::Columns(1);
+
+    ImGui::TextColored(kMuted, "Description");
+    if (ImGui::InputTextMultiline("##packDescription", packDescriptionEdit_,
+                                  sizeof(packDescriptionEdit_), ImVec2(-1.0f, 70.0f))) {
+        packDirty_ = true;
+    }
+    ImGui::TextColored(kMuted, "Dependencies (one pack id per line)");
+    if (ImGui::InputTextMultiline("##packDependencies", packDependenciesEdit_,
+                                  sizeof(packDependenciesEdit_), ImVec2(-1.0f, 54.0f))) {
+        packDirty_ = true;
+    }
+
+    ImGui::Spacing();
+    ImGui::TextColored(kAccent, "Visuals");
+    auto imageBox = [&](const char* label, bool coverImage, const std::string& path,
+                        float boxWidth, float boxHeight) {
+        ImGui::BeginGroup();
+        ImGui::TextColored(kMuted, "%s", label);
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->AddRectFilled(origin,
+                                ImVec2(origin.x + boxWidth, origin.y + boxHeight),
+                                IM_COL32(24, 26, 30, 255), 6.0f);
+        if (!path.empty()) {
+            const TextureCache::Entry& entry = textures_.get(path);
+            if (entry.texture != 0 && entry.width > 0 && entry.height > 0) {
+                const float scale = std::min((boxWidth - 12.0f) / static_cast<float>(entry.width),
+                                             (boxHeight - 12.0f) / static_cast<float>(entry.height));
+                const float halfW = static_cast<float>(entry.width) * scale * 0.5f;
+                const float halfH = static_cast<float>(entry.height) * scale * 0.5f;
+                const ImVec2 center(origin.x + boxWidth * 0.5f, origin.y + boxHeight * 0.5f);
+                drawList->AddImage(toTex(entry.texture), ImVec2(center.x - halfW, center.y - halfH),
+                                   ImVec2(center.x + halfW, center.y + halfH), ImVec2(0, 0),
+                                   ImVec2(1, 1));
+            } else {
+                drawList->AddText(ImVec2(origin.x + 12.0f, origin.y + boxHeight * 0.5f),
+                                  IM_COL32(230, 120, 110, 255), "load failed");
+            }
+        } else {
+            drawList->AddText(ImVec2(origin.x + 12.0f, origin.y + boxHeight * 0.5f),
+                              IM_COL32(120, 128, 140, 255), "optional");
+        }
+        ImGui::Dummy(ImVec2(boxWidth, boxHeight));
+        if (ImGui::Button((std::string("Choose...##") + label).c_str(), ImVec2(boxWidth, 0.0f))) {
+            choosePackImage(coverImage);
+        }
+        ImGui::BeginDisabled(path.empty());
+        if (ImGui::Button((std::string("Remove##") + label).c_str(), ImVec2(boxWidth, 0.0f))) {
+            pack_.clearImage(coverImage);
+            packDirty_ = true;
+            textures_.clear();
+        }
+        ImGui::EndDisabled();
+        ImGui::EndGroup();
+    };
+    imageBox("Pack icon", false, pack_.imagePath(false), 180.0f, 100.0f);
+    ImGui::SameLine();
+    imageBox("Pack cover", true, pack_.imagePath(true), 300.0f, 120.0f);
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::TextColored(kAccent, "Content");
+    ImGui::TextWrapped("Paths are relative to the pack root. Characters can be added from the current "
+                       "character project or edited directly from an existing engine character.");
+
+    if (ImGui::Button("Add current character to pack")) addCurrentCharacterToPack();
+    if (!linkedPackRoot_.empty() &&
+        fsx::absolute(linkedPackRoot_) == fsx::absolute(pack_.root)) {
+        ImGui::SameLine();
+        ImGui::TextColored(kGood, "Linked: %s", linkedCharacterPath_.c_str());
+    }
+
+    ImGui::TextColored(kMuted, "Characters (one JSON path per line)");
+    if (ImGui::InputTextMultiline("##packCharacters", packCharactersEdit_,
+                                  sizeof(packCharactersEdit_), ImVec2(-1.0f, 100.0f))) {
+        packDirty_ = true;
+    }
+    const std::vector<std::string> characterLines = splitLines(packCharactersEdit_);
+    if (ImGui::BeginTable("##packCharacterEdit", 3,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
+                          ImVec2(-1.0f, 116.0f))) {
+        ImGui::TableSetupColumn("Character", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Edit", ImGuiTableColumnFlags_WidthFixed, 64.0f);
+        ImGui::TableSetupColumn("Remove", ImGuiTableColumnFlags_WidthFixed, 72.0f);
+        ImGui::TableHeadersRow();
+        for (size_t i = 0; i < characterLines.size(); ++i) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted(characterLines[i].c_str());
+            ImGui::TableSetColumnIndex(1);
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::SmallButton("Edit")) editCharacterFromPack(characterLines[i]);
+            ImGui::TableSetColumnIndex(2);
+            if (ImGui::SmallButton("Remove")) {
+                std::vector<std::string> changed = characterLines;
+                changed.erase(changed.begin() + static_cast<std::ptrdiff_t>(i));
+                std::snprintf(packCharactersEdit_, sizeof(packCharactersEdit_), "%s",
+                              joinLines(changed).c_str());
+                packDirty_ = true;
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+
+    ImGui::TextColored(kMuted, "Karts (one JSON path per line)");
+    if (ImGui::InputTextMultiline("##packKarts", packKartsEdit_, sizeof(packKartsEdit_),
+                                  ImVec2(-1.0f, 52.0f))) {
+        packDirty_ = true;
+    }
+    ImGui::TextColored(kMuted, "Tracks (one JSON path per line)");
+    if (ImGui::InputTextMultiline("##packTracks", packTracksEdit_, sizeof(packTracksEdit_),
+                                  ImVec2(-1.0f, 52.0f))) {
+        packDirty_ = true;
+    }
+    ImGui::TextColored(kMuted, "Items (one JSON path per line)");
+    if (ImGui::InputTextMultiline("##packItems", packItemsEdit_, sizeof(packItemsEdit_),
+                                  ImVec2(-1.0f, 52.0f))) {
+        packDirty_ = true;
+    }
+
+    ImGui::Columns(2, "##packSoundFolders", false);
+    ImGui::TextColored(kMuted, "Sounds folder");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputText("##packSounds", packSoundsEdit_, sizeof(packSoundsEdit_))) packDirty_ = true;
+    ImGui::NextColumn();
+    ImGui::TextColored(kMuted, "Music folder");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputText("##packMusic", packMusicEdit_, sizeof(packMusicEdit_))) packDirty_ = true;
+    ImGui::Columns(1);
+
+    ImGui::Spacing();
+    if (ImGui::Button("Save pack", ImVec2(180.0f, 32.0f))) savePackEditor();
+    if (packDirty_) {
+        ImGui::SameLine();
+        ImGui::TextColored(kWarn, "Unsaved pack changes");
+    }
+
+    ImGui::EndChild();
+    ImGui::End();
+}
+
+void App::drawNewPackWindow()
+{
+    if (showNewPack_ && !ImGui::IsPopupOpen("New pack")) {
+        ImGui::OpenPopup("New pack");
+        if (newPackFolder_[0] == '\0') {
+            std::snprintf(newPackFolder_, sizeof(newPackFolder_), "%s",
+                          gameContentRoot_.empty() ? fsx::currentDirectory().c_str()
+                                                   : fsx::join(gameContentRoot_, "Packs").c_str());
+        }
+        if (newPackName_[0] == '\0') std::snprintf(newPackName_, sizeof(newPackName_), "My Pack");
+        if (newPackId_[0] == '\0') std::snprintf(newPackId_, sizeof(newPackId_), "my_pack");
+    }
+    if (!ImGui::BeginPopupModal("New pack", &showNewPack_, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+
+    ImGui::TextColored(kMuted, "Creates a pack folder and a manifest.json.");
+    ImGui::Spacing();
+    ImGui::SetNextItemWidth(420.0f);
+    ImGui::InputText("Name", newPackName_, sizeof(newPackName_));
+    ImGui::SetNextItemWidth(420.0f);
+    ImGui::InputText("Folder id", newPackId_, sizeof(newPackId_));
+    ImGui::SetNextItemWidth(420.0f);
+    ImGui::InputText("Parent folder", newPackFolder_, sizeof(newPackFolder_));
+    ImGui::SameLine();
+    if (ImGui::Button("Browse")) {
+        std::string folder;
+        if (pickFolder(folder, "Choose where to create the pack")) {
+            std::snprintf(newPackFolder_, sizeof(newPackFolder_), "%s", folder.c_str());
+        }
+    }
+
+    ImGui::Spacing();
+    if (ImGui::Button("Create", ImVec2(140.0f, 32.0f))) newPackNow();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel", ImVec2(120.0f, 32.0f))) {
+        showNewPack_ = false;
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();

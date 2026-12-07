@@ -899,13 +899,31 @@ std::string GameApp::glyphHint(InputGlyph glyph) const
                                             platform_->inputPreset()) + "]";
 }
 
+KartBody GameApp::visualBody(const Racer& racer) const
+{
+    KartBody body = racer.controller.body();
+    if (!race_) return body;
+    const KartBody& previous = racer.controller.previousBody();
+    const f32 alpha = race_->renderAlpha();
+    body.position = previous.position + (body.position - previous.position) * alpha;
+    body.yaw = lerpAngle(previous.yaw, body.yaw, alpha);
+    body.wheelSpin = lerpf(previous.wheelSpin, body.wheelSpin, alpha);
+    body.steerVisual = lerpf(previous.steerVisual, body.steerVisual, alpha);
+    body.bodyLean = lerpf(previous.bodyLean, body.bodyLean, alpha);
+    body.bodyPitch = lerpf(previous.bodyPitch, body.bodyPitch, alpha);
+    return body;
+}
+
 void GameApp::updateCamera(f32 dt, bool snap)
 {
     if (!race_) return;
     const std::vector<Racer>& racers = race_->racers();
     if (racers.empty()) return;
     const Racer& player = racers[static_cast<size_t>(race_->playerIndex())];
-    const KartBody& body = player.controller.body();
+    // The kart mesh is drawn interpolated between fixed steps. The camera and
+    // sprite anchors must use the same sample, or they visibly lag/jitter
+    // against the kart at render rates other than 60 Hz.
+    const KartBody body = snap ? player.controller.body() : visualBody(player);
 
     const f32 maxSpeed = maxf(8.0f, player.physics.maxSpeed);
     const f32 speed = std::fabs(body.forwardSpeed);
@@ -992,7 +1010,7 @@ void GameApp::updateCamera(f32 dt, bool snap)
     for (size_t i = 0; i < racers.size() && i < characterVisuals_.size(); ++i) {
         if (!characterVisuals_[i]) continue;
         const Racer& racer = racers[i];
-        const KartBody& racerBody = racer.controller.body();
+        const KartBody racerBody = visualBody(racer);
         characterVisuals_[i]->update(racerBody.position, racerBody.yaw, camera_.eye);
     }
 }
@@ -2031,8 +2049,9 @@ void GameApp::renderRace()
         characterDrawOrder_.clear();
         for (size_t i = 0; i < characterVisuals_.size(); ++i) {
             if (!characterVisuals_[i]) continue;
-            Vec3 pos(0.0f, 0.0f, 0.0f);
-            if (i < racers.size()) pos = racers[i].controller.body().position;
+            // Use the sprite anchor, not the raw simulation position: it is
+            // already interpolated, so sorting and culling match what is drawn.
+            Vec3 pos = characterVisuals_[i]->anchor();
             if (replayActive_ && i < replayBodies_.size()) pos = replayBodies_[i].position;
             if (i < racers.size() && !inView(pos, 2.0f)) continue;
             charDistSq_[i] = lengthSq(pos - camera_.eye);

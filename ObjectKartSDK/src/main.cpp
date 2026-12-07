@@ -24,7 +24,7 @@
 
 namespace {
 
-const char* kWindowTitle = "ObjectKart - Character Sprite SDK";
+const char* kWindowTitle = "ObjectKart SDK";
 
 bool createWindowAndContext(SDL_Window*& window, SDL_GLContext& context, int width, int height,
                             bool hidden)

@@ -180,6 +180,9 @@ private:
     void updateResults(f32 dt);
     void updateCamera(f32 dt, bool snap);
     void updateCharacterEmotions();
+    // Body state interpolated between the last two fixed simulation steps, so
+    // camera and sprite anchors move in step with interpolated karts.
+    KartBody visualBody(const Racer& racer) const;
 
     // Settings persistence (PC user data). Safe no-ops if the file is missing.
     void loadSettings();

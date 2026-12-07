@@ -179,10 +179,13 @@ Audio is split into a backend-independent director and a platform sink so the
 
 ## Content pipeline
 
-`ContentRegistry::load` reads `Content/Base/packs.json`, then each pack manifest,
-loads brand, characters, karts, tracks and items, and records non-fatal warnings.
-IDs are pack-scoped (`bfatr.character.racer_01`). Missing optional fields fall
-back to defaults, and missing sprite atlases produce generated placeholders.
+`ContentRegistry::load` auto-discovers every `Content/Packs/<folder>/manifest.json`
+(and `Content/Mods`), then loads definitions listed in the manifest plus any
+JSON found under the pack's `Characters/`, `Karts/`, `Tracks/` and `Items/`
+folders. `Content/Base/packs.json` remains an optional list for packs stored
+outside `Content/Packs`. IDs are pack-scoped (`bfatr.character.racer_01`).
+Missing optional fields fall back to defaults, and missing sprite atlases
+produce generated placeholders.
 
 ## Nintendo 3DS backend
 

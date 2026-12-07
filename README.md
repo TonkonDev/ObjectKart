@@ -160,14 +160,23 @@ Content/
   Base/
     brand.json        # title/subtitle shown by the app
     input.json        # default key bindings
-    packs.json        # pack search path list
+    packs.json        # optional list for packs outside Content/Packs
   Packs/BFATR/
-    manifest.json     # pack metadata + file references
+    manifest.json     # pack metadata; definition lists are optional
     Characters/<id>/<id>.json  # sprites, emotions, mount point, AI traits
     Karts/<id>/<id>.json       # physics, collision, wheel anchors, colours
     Tracks/<id>/<id>.json      # centreline, width, laps, colours
     Items/<id>/<id>.json       # behaviour: projectile | boost | shield
     Sounds/*.ogg              # sound effects (Ogg Vorbis, mono 44.1 kHz)
+```
+
+Every folder directly under `Content/Packs/` with a `manifest.json` is loaded
+automatically. JSON files under its `Characters/`, `Karts/`, `Tracks/` and
+`Items/` folders are discovered recursively too, so adding a definition does
+not require editing the manifest. Manifest lists still work for custom folder
+layouts and load first.
+
+```text
     Music/*.ogg               # music themes (Ogg Vorbis)
 ```
 

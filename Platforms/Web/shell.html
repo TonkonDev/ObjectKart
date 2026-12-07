@@ -141,9 +141,16 @@
     // tablets get the pad while desktop players keep keyboard and gamepads.
     (function () {
         var pad = document.getElementById('touchpad');
-        var touchCapable = (navigator.maxTouchPoints || 0) > 0 ||
-            'ontouchstart' in window ||
-            (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+        // Only show the pad when touch is the primary, coarse pointer and the
+        // device has no hover. A touchscreen laptop still reports touch points,
+        // but its mouse/trackpad is the primary fine pointer, so the pad stays
+        // hidden and desktop players keep keyboard and gamepad controls.
+        var touchCapable;
+        if (window.matchMedia) {
+            touchCapable = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+        } else {
+            touchCapable = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
+        }
         if (!touchCapable) return;
         pad.hidden = false;
         document.body.classList.add('touch');

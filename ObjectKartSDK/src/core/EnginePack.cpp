@@ -356,14 +356,27 @@ bool writeEnginePack(const Character& character, const std::string& sourceRoot,
     }
 
     const std::string packId =
-        options.packId.empty() ? sanitizePackId(character.id) : sanitizePackId(options.packId);
-    const std::string characterId = sanitizeCharacterId(character.id);
+        options.packId.empty() ? sanitizePackId(character.id) : options.packId;
+    const std::string characterId =
+        options.characterId.empty() ? sanitizeCharacterId(character.id) : options.characterId;
     const std::string packName =
         options.packName.empty() ? (character.name.empty() ? characterId : character.name)
                                  : options.packName;
 
-    const std::string characterDir =
-        fsx::join(fsx::join(packDirectory, "Characters"), characterId);
+    std::string characterRelative = options.characterPath;
+    if (characterRelative.empty()) {
+        characterRelative = "Characters/" + characterId + "/" + characterId + ".json";
+    }
+    std::replace(characterRelative.begin(), characterRelative.end(), '\\', '/');
+    while (!characterRelative.empty() && characterRelative.front() == '/') {
+        characterRelative.erase(characterRelative.begin());
+    }
+    const std::string characterDir = fsx::join(packDirectory, fsx::parent(characterRelative));
+    const std::string characterFileName = fsx::fileName(characterRelative);
+    if (characterFileName.empty()) {
+        error = "The character path is invalid.";
+        return false;
+    }
     if (!fsx::createDirectories(characterDir)) {
         error = "Could not create " + characterDir + ".";
         return false;
@@ -371,7 +384,8 @@ bool writeEnginePack(const Character& character, const std::string& sourceRoot,
 
     std::string png;
     if (!encodePngRGBA(atlas.data(), atlasWidth, atlasHeight, png, error)) return false;
-    const std::string atlasFileName = characterId + "_atlas.png";
+    const std::string atlasFileName =
+        options.atlasFileName.empty() ? characterId + "_atlas.png" : options.atlasFileName;
     const std::string atlasPath = fsx::join(characterDir, atlasFileName);
     if (!fsx::writeTextFile(atlasPath, png, error)) return false;
 
@@ -422,24 +436,58 @@ bool writeEnginePack(const Character& character, const std::string& sourceRoot,
     root["silhouette"] = "circle";
     root["sprites"] = sprites;
 
-    const std::string characterJsonPath = fsx::join(characterDir, characterId + ".json");
+    const std::string characterJsonPath = fsx::join(characterDir, characterFileName);
     if (!fsx::writeTextFile(characterJsonPath, root.dump(2) + "\n", error)) return false;
 
-    nlohmann::ordered_json manifest;
+    // Merge into an existing manifest instead of replacing it: exporting one
+    // character must never erase the pack's other characters, karts, tracks,
+    // items or settings.
+    const std::string manifestPath = fsx::join(packDirectory, "manifest.json");
+    nlohmann::ordered_json manifest = nlohmann::ordered_json::object();
+    if (fsx::exists(manifestPath)) {
+        std::string manifestText;
+        if (!fsx::readTextFile(manifestPath, manifestText, error)) return false;
+        nlohmann::json parsed = nlohmann::json::parse(manifestText, nullptr, false);
+        if (parsed.is_discarded() || !parsed.is_object()) {
+            error = manifestPath + " is not valid JSON.";
+            return false;
+        }
+        manifest = nlohmann::ordered_json::parse(parsed.dump());
+    }
     manifest["schema"] = 1;
-    manifest["id"] = packId;
-    manifest["name"] = packName;
-    manifest["version"] = "0.1.0";
-    manifest["game_version"] = "0.1.0";
-    manifest["dependencies"] = nlohmann::ordered_json::array();
-    nlohmann::ordered_json characterList = nlohmann::ordered_json::array();
-    characterList.push_back("Characters/" + characterId + "/" + characterId + ".json");
-    manifest["characters"] = characterList;
-    manifest["karts"] = nlohmann::ordered_json::array();
-    manifest["tracks"] = nlohmann::ordered_json::array();
-    manifest["items"] = nlohmann::ordered_json::array();
-    if (!fsx::writeTextFile(fsx::join(packDirectory, "manifest.json"), manifest.dump(2) + "\n",
-                            error)) {
+    if (!options.packId.empty() || !manifest.contains("id")) manifest["id"] = packId;
+    if (!options.packName.empty() || !manifest.contains("name")) manifest["name"] = packName;
+    if (!options.packVersion.empty() || !manifest.contains("version")) {
+        manifest["version"] = options.packVersion.empty() ? "0.1.0" : options.packVersion;
+    }
+    if (!options.packGameVersion.empty() || !manifest.contains("game_version")) {
+        manifest["game_version"] =
+            options.packGameVersion.empty() ? "0.1.0" : options.packGameVersion;
+    }
+    if (!manifest.contains("dependencies") || !manifest["dependencies"].is_array()) {
+        manifest["dependencies"] = nlohmann::ordered_json::array();
+    }
+    if (!manifest.contains("characters") || !manifest["characters"].is_array()) {
+        manifest["characters"] = nlohmann::ordered_json::array();
+    }
+    bool listed = false;
+    for (const auto& entry : manifest["characters"]) {
+        if (!entry.is_string()) continue;
+        std::string path = entry.get<std::string>();
+        std::replace(path.begin(), path.end(), '\\', '/');
+        if (path == characterRelative) listed = true;
+    }
+    if (!listed) manifest["characters"].push_back(characterRelative);
+    if (!manifest.contains("karts") || !manifest["karts"].is_array()) {
+        manifest["karts"] = nlohmann::ordered_json::array();
+    }
+    if (!manifest.contains("tracks") || !manifest["tracks"].is_array()) {
+        manifest["tracks"] = nlohmann::ordered_json::array();
+    }
+    if (!manifest.contains("items") || !manifest["items"].is_array()) {
+        manifest["items"] = nlohmann::ordered_json::array();
+    }
+    if (!fsx::writeTextFile(manifestPath, manifest.dump(2) + "\n", error)) {
         return false;
     }
 
@@ -449,6 +497,7 @@ bool writeEnginePack(const Character& character, const std::string& sourceRoot,
     result.atlasPath = atlasPath;
     result.atlasFileName = atlasFileName;
     result.characterId = characterId;
+    result.characterRelativePath = characterRelative;
     result.frameWidth = frameWidth;
     result.frameHeight = frameHeight;
     result.columns = columns;
@@ -472,7 +521,16 @@ std::string findGameContentRoot()
         fsx::utf8FromWide(slash == std::wstring::npos ? executable : executable.substr(0, slash));
     std::string fallback;
     auto hasPacks = [](const std::string& content) {
-        return fsx::exists(fsx::join(fsx::join(content, "Base"), "packs.json"));
+        if (fsx::exists(fsx::join(fsx::join(content, "Base"), "packs.json"))) return true;
+        std::vector<fsx::DirItem> entries;
+        std::string listError;
+        if (!fsx::listDirectory(fsx::join(content, "Packs"), entries, listError)) return false;
+        for (const fsx::DirItem& entry : entries) {
+            if (!entry.isDirectory) continue;
+            if (fsx::exists(fsx::join(fsx::join(fsx::join(content, "Packs"), entry.name), "manifest.json")))
+                return true;
+        }
+        return false;
     };
     for (int depth = 0; depth < 6; ++depth) {
         // The game reads the Content folder next to its executable, so that copy
@@ -518,9 +576,11 @@ bool installEnginePack(const std::string& packDirectory, const std::string& cont
 
     const std::string packsPath = fsx::join(fsx::join(contentRoot, "Base"), "packs.json");
     std::string text;
+    // Registration is optional now: packs are auto-detected from Content/Packs.
+    // Keep the list updated when it already exists, but do not fail an install
+    // just because the optional packs.json file is absent.
     if (!fsx::readTextFile(packsPath, text, error)) {
-        error = "Could not read " + packsPath + ".";
-        return false;
+        return true;
     }
     nlohmann::ordered_json root = nlohmann::ordered_json::parse(text, nullptr, false);
     if (root.is_discarded() || !root.is_object()) {

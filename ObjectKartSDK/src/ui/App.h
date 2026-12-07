@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Pack.h"
 #include "core/Project.h"
 #include "gfx/Preview3D.h"
 #include "gfx/TextureCache.h"
@@ -62,7 +63,20 @@ private:
     void drawExitPrompt();
     void drawExportConfirm();
     void drawExportDone();
+    void drawPackEditor();
+    void drawNewPackWindow();
     bool doExport(const std::string& directory);
+
+    // ------------------------------------------------------------- pack editor
+    void refreshPackList();
+    void syncPackEditors();
+    void openPackRoot(const std::string& folder);
+    void savePackEditor();
+    void newPackNow();
+    void choosePackImage(bool coverImage);
+    void addCurrentCharacterToPack();
+    void editCharacterFromPack(const std::string& relativePath);
+    void clearLinkedPack();
 
     // ------------------------------------------------------------ behaviour
     void selectDirection(int direction, bool syncCamera = true);
@@ -130,6 +144,40 @@ private:
     char packIdEdit_[64] = "";
     char packNameEdit_[96] = "";
     bool installToGame_ = true;
+
+    // Pack editor state (a separate top-level window).
+    Pack pack_;
+    bool packOpen_ = false;
+    bool packDirty_ = false;
+    bool packEditorOpen_ = false;
+    bool showNewPack_ = false;
+    std::vector<std::string> packFolders_;
+    std::string packStatus_;
+    char packEditorIdEdit_[64] = "";
+    char packEditorNameEdit_[96] = "";
+    char packVersionEdit_[32] = "";
+    char packGameVersionEdit_[32] = "";
+    char packAuthorEdit_[96] = "";
+    char packDescriptionEdit_[2048] = "";
+    char packDependenciesEdit_[2048] = "";
+    char packCharactersEdit_[8192] = "";
+    char packKartsEdit_[4096] = "";
+    char packTracksEdit_[4096] = "";
+    char packItemsEdit_[4096] = "";
+    char packSoundsEdit_[64] = "";
+    char packMusicEdit_[64] = "";
+    char newPackFolder_[1024] = "";
+    char newPackId_[64] = "";
+    char newPackName_[96] = "";
+
+    // A character imported from Content/Packs keeps its original destination so
+    // Export writes back to the same pack instead of asking for a new folder.
+    std::string linkedPackRoot_;
+    std::string linkedCharacterPath_;
+    std::string linkedAtlasFileName_;
+    std::string linkedKartId_;
+    std::string linkedCharacterId_;
+
     std::string gameContentRoot_;
     std::string syncedRoot_;
     bool snapToDirections_ = false;

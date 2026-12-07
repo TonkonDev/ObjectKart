@@ -1,14 +1,16 @@
-# Character Sprite SDK
+# ObjectKart SDK
 
-A small modern-C++ (C++17) desktop tool for authoring **character sprites** for
-the ObjectKart engine. It is deliberately narrow: 64 directional images per
+A modern-C++ (C++17) desktop editor for **characters and content packs** for the
+ObjectKart engine. The character workspace handles 64 directional images per
 character, alignment, a 3D billboard preview, the character's **AI personality**
-values, and a clean exported package. Kart physics, tracks, items and audio
-stay with the game.
+values and a clean exported package. The separate **Pack Editor** window creates
+and edits `manifest.json` files, optional pack icons/covers and descriptions,
+dependencies, and the character/kart/track/item lists — including packs already
+under `Content/Packs` or `Content/Mods`.
 
 ```
 +----------------------------------------------------------------------+
-| New  Open  Save  Save As  Export  Undo  Redo  Validate  Overview  42/64 |
+| Pack Editor  New  Open  Save  Save As  Export  Undo  Redo  Validate  42/64 |
 +---------------------+-----------------------------+------------------+
 | Normal 16/16        | [3D Preview] [2D Inspector] | [Sprite][AI] tabs|
 | Happy  12/16        |                             | Normal - 04      |
@@ -69,6 +71,40 @@ cd ObjectKartSDK/Build && ctest --output-on-failure
    not sit on the ground line. Fill in **Character** (name, description, icon)
    and the **Personality & AI** tab, then **Save** and **Export**. Export writes
    one game pack with a single sprite sheet.
+
+## Pack editor
+
+Click **Pack Editor** in the toolbar to open the pack workspace. It is a separate
+top-level window; the character workspace stays open behind it.
+
+* Every pack with a `manifest.json` under `Content/Packs` or `Content/Mods` is
+  listed (the editor finds the game's `Content` the same way the rest of the SDK
+  does). **Open folder...** also opens a pack outside the game content tree.
+* **New pack...** asks for a name, folder id and parent folder, creates the pack
+  folder and writes `manifest.json`.
+* Settings: id, display name, version, game version, author, description,
+  dependencies, sounds folder and music folder.
+* Optional **pack icon** and **pack cover** images are copied into the pack,
+  previewed, and can be removed again. They are ordinary PNG/TGA/BMP/JPEG files;
+  no re-encoding is performed.
+* Content lists are one relative path per line for characters, karts, tracks and
+  items. JSON files dropped into the standard folders are discovered
+  automatically. A character row has **Edit** and **Remove** buttons, so existing
+  engine characters can be opened directly from a pack.
+* **Add current character to pack** exports the open character into the selected
+  pack. If the character was opened from that pack, the export writes back to the
+  same character JSON and atlas instead of creating a sanitised duplicate.
+* Unknown `manifest.json` fields are preserved when saving, so a pack made by a
+  newer editor (or by hand) is not flattened by an older SDK. Exporting a single
+  character also merges into the existing manifest and never erases the pack's
+  tracks, items, karts or description.
+
+Editing an existing engine character imports its atlas into
+`<pack>/.sdk/<character>/` as an ordinary SDK project. The importer splits the
+body frames into `normal` and composites every other emotion over the body, so
+the result can be edited direction by direction. Export writes the edited frames
+back to the original pack path and atlas file name while keeping the character's
+id, kart, icon and description.
 
 ## Direction numbering
 
@@ -240,14 +276,14 @@ character art and stays static with it, so the sheet has no wheel frame at all
 and the engine draws no separate animated wheel layer on top.
 
 **Install into game Content/Packs** (on by default when a game build is found)
-writes the pack to `<game>/Content/Packs/<pack id>` and adds
-`Packs/<pack id>` to `Content/Base/packs.json`. The game reads the `Content`
-folder next to its executable, and a build in `Build/` is detected
+writes the pack to `<game>/Content/Packs/<pack id>`. Packs there are detected
+automatically, so no registration file needs editing. The game reads the
+`Content` folder next to its executable, and a build in `Build/` is detected
 automatically. Restart the game and the character is in Free Battle.
 
 A build of the game copies the repository `Content` over `Build/Content`, so
 after rebuilding either export and install again, or keep the pack in the
-repository `Content/Packs` and list it in `Content/Base/packs.json`.
+repository `Content/Packs`.
 
 Sheets are capped at 8192 x 8192 px. Frames that cannot fit fail the export with
 an explanation; a sheet that fits but is very large (over 16 megapixels) still
@@ -358,7 +394,7 @@ ObjectKartSDK/Build/CharacterSDK.exe --export-pack \
 
 ## Verification status
 
-`CharacterSDKTests.exe` runs 499 headless checks covering: direction/azimuth
+`CharacterSDKTests.exe` runs 555 headless checks covering: direction/azimuth
 mapping for all 16 directions, create, individual import, replace, remove, all
 64 sprites, both bulk modes, duplicate detection, byte-exact and pixel-exact
 image preservation, untouched source files, pivot overrides surviving
@@ -370,7 +406,10 @@ drawing, nearest-frame fill for missing views), per-cell `frame_scale` records
 and the engine's resolution-independent draw size, engine JSON + manifest
 contents, installing into a `Content` folder without duplicating the
 `packs.json` entry, name/description/icon and world-height round trip, export
-without `cache/`, undo/redo, and loading the exported sheet through
+without `cache/`, undo/redo, pack manifest round trip and content discovery,
+preserving unknown manifest fields, importing an engine character from its
+atlas, merging a linked character export back into an existing manifest without
+losing tracks/metadata, and loading the exported sheet through
 `ok::CharacterSpriteSet`.
 
 The engine suite (`Build/ObjectKartTests.exe`, 500 checks) additionally covers

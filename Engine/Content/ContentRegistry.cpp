@@ -52,6 +52,28 @@ bool parseIntArray(const Json& json, std::vector<int>& out)
     return true;
 }
 
+// Pack folders follow a simple layout (Characters/, Karts/, Tracks/, Items/).
+// Walking them means a modder can drop a definition file in and see it without
+// editing the manifest; explicit manifest lists remain supported for custom
+// layouts and load first.
+void collectJsonFiles(const std::string& dir, std::vector<std::string>& out)
+{
+    for (const fileio::DirEntry& entry : fileio::listDirectory(dir)) {
+        if (entry.name == "." || entry.name == "..") continue;
+        const std::string full = fileio::join(dir, entry.name);
+        if (entry.isDirectory) {
+            // A nested folder with its own manifest is a separate pack. Do not
+            // pull its definitions into the parent pack by accident.
+            if (fileio::exists(fileio::join(full, "manifest.json"))) continue;
+            collectJsonFiles(full, out);
+            continue;
+        }
+        if (entry.name == "manifest.json") continue;
+        const std::string extension = fileio::extensionOf(entry.name);
+        if (extension == "json" || extension == "JSON") out.push_back(full);
+    }
+}
+
 Rect makeFrameRect(int index, const SpriteSheet& sheet)
 {
     Rect rect;
@@ -159,30 +181,42 @@ bool ContentRegistry::loadBrand(const std::string& baseDir)
 
 bool ContentRegistry::loadPacks(const std::string& baseDir)
 {
+    // Packs are auto-detected from Content/Packs so a copied/exported pack does
+    // not need to be listed in Base/packs.json. The optional manifest list is
+    // still honoured for packs stored outside that folder.
+    std::set<std::string> packIds;
+    std::set<std::string> loadedRoots;
+
+    const std::string packsDir = fileio::join(contentRoot_, "Packs");
+    for (const fileio::DirEntry& entry : fileio::listDirectory(packsDir)) {
+        if (!entry.isDirectory) continue;
+        if (entry.name == "." || entry.name == "..") continue;
+        const std::string packRoot = fileio::join(packsDir, entry.name);
+        if (!fileio::exists(fileio::join(packRoot, "manifest.json"))) continue;
+        if (loadedRoots.count(packRoot) != 0) continue;
+        if (loadPack(packRoot, packIds)) loadedRoots.insert(packRoot);
+    }
+
     const std::string packsPath = fileio::join(baseDir, "packs.json");
     Json packsJson;
     std::string error;
-    if (!Json::parseFile(packsPath, packsJson, error)) {
-        addError("packs: " + error);
-        return false;
-    }
-
-    const Json& list = packsJson["packs"];
-    if (!list.isArray() || list.size() == 0) {
-        addError("packs: 'packs' must be a non-empty array of pack folders");
-        return false;
-    }
-
-    std::set<std::string> packIds;
-    for (size_t i = 0; i < list.size(); ++i) {
-        const std::string relative = list.at(i).asString();
-        if (relative.empty()) {
-            addError("packs: entry " + std::to_string(i) + " is not a string");
-            continue;
+    if (Json::parseFile(packsPath, packsJson, error) && packsJson.isObject()) {
+        const Json& list = packsJson["packs"];
+        if (list.isArray()) {
+            for (size_t i = 0; i < list.size(); ++i) {
+                const std::string relative = list.at(i).asString();
+                if (relative.empty()) continue;
+                const std::string packRoot = fileio::join(contentRoot_, relative);
+                if (loadedRoots.count(packRoot) != 0) continue;
+                if (!fileio::exists(fileio::join(packRoot, "manifest.json"))) continue;
+                if (loadPack(packRoot, packIds)) loadedRoots.insert(packRoot);
+            }
         }
-        const std::string packRoot = fileio::join(contentRoot_, relative);
-        loadPack(packRoot, packIds);
-        (void)i;
+    }
+
+    if (packs_.empty()) {
+        addError("packs: no pack manifests found under '" + packsDir + "'");
+        return false;
     }
     return true;
 }
@@ -234,6 +268,10 @@ bool ContentRegistry::loadPack(const std::string& packRoot, std::set<std::string
         }
         packs_.push_back(pack);
 
+        std::set<std::string> characterFiles;
+        auto loadCharacterOnce = [&](const std::string& path) {
+            if (characterFiles.insert(path).second) loadCharacter(path, pack.id);
+        };
         const Json& characterList = manifest["characters"];
         if (characterList.isArray()) {
             for (size_t c = 0; c < characterList.size(); ++c) {
@@ -242,38 +280,64 @@ bool ContentRegistry::loadPack(const std::string& packRoot, std::set<std::string
                     addError(manifestPath + ": characters[" + std::to_string(c) + "] is not a string");
                     continue;
                 }
-                loadCharacter(fileio::join(packRoot, entry), pack.id);
+                loadCharacterOnce(fileio::join(packRoot, entry));
             }
-        } else {
-            addWarning(manifestPath + ": no 'characters' list");
         }
+        std::vector<std::string> autoCharacters;
+        collectJsonFiles(fileio::join(packRoot, "Characters"), autoCharacters);
+        std::sort(autoCharacters.begin(), autoCharacters.end());
+        for (const std::string& path : autoCharacters) loadCharacterOnce(path);
 
+        std::set<std::string> kartFiles;
+        auto loadKartOnce = [&](const std::string& path) {
+            if (kartFiles.insert(path).second) loadKart(path, pack.id);
+        };
         const Json& kartList = manifest["karts"];
         if (kartList.isArray()) {
             for (size_t c = 0; c < kartList.size(); ++c) {
                 const std::string entry = kartList.at(c).asString();
                 if (entry.empty()) continue;
-                loadKart(fileio::join(packRoot, entry), pack.id);
+                loadKartOnce(fileio::join(packRoot, entry));
             }
         }
+        std::vector<std::string> autoKarts;
+        collectJsonFiles(fileio::join(packRoot, "Karts"), autoKarts);
+        std::sort(autoKarts.begin(), autoKarts.end());
+        for (const std::string& path : autoKarts) loadKartOnce(path);
 
+        std::set<std::string> trackFiles;
+        auto loadTrackOnce = [&](const std::string& path) {
+            if (trackFiles.insert(path).second) loadTrack(path, pack.id);
+        };
         const Json& trackList = manifest["tracks"];
         if (trackList.isArray()) {
             for (size_t c = 0; c < trackList.size(); ++c) {
                 const std::string entry = trackList.at(c).asString();
                 if (entry.empty()) continue;
-                loadTrack(fileio::join(packRoot, entry), pack.id);
+                loadTrackOnce(fileio::join(packRoot, entry));
             }
         }
+        std::vector<std::string> autoTracks;
+        collectJsonFiles(fileio::join(packRoot, "Tracks"), autoTracks);
+        std::sort(autoTracks.begin(), autoTracks.end());
+        for (const std::string& path : autoTracks) loadTrackOnce(path);
 
+        std::set<std::string> itemFiles;
+        auto loadItemOnce = [&](const std::string& path) {
+            if (itemFiles.insert(path).second) loadItem(path, pack.id);
+        };
         const Json& itemList = manifest["items"];
         if (itemList.isArray()) {
             for (size_t c = 0; c < itemList.size(); ++c) {
                 const std::string entry = itemList.at(c).asString();
                 if (entry.empty()) continue;
-                loadItem(fileio::join(packRoot, entry), pack.id);
+                loadItemOnce(fileio::join(packRoot, entry));
             }
         }
+        std::vector<std::string> autoItems;
+        collectJsonFiles(fileio::join(packRoot, "Items"), autoItems);
+        std::sort(autoItems.begin(), autoItems.end());
+        for (const std::string& path : autoItems) loadItemOnce(path);
     return true;
 }
 
