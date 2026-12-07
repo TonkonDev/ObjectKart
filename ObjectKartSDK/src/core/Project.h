@@ -52,6 +52,12 @@ public:
     void setDefaultPivot(float u, float v);
     void copyPivotToDirectionAllEmotions(int direction);
 
+    // Fills empty sprite slots with horizontally mirrored copies of their
+    // counterpart (direction d mirrors to (16 - d) mod 16). Only slots that
+    // are currently empty are touched; imported sprites are never replaced.
+    // Returns the number of slots filled.
+    bool fillSymmetricalSprites(std::string& error, int* filledCount = nullptr);
+
     std::string metadataPath() const { return root.empty() ? std::string() : fsxJoin(root, "character.json"); }
     std::string iconPath() const { return iconAbsolutePath(); }
     std::string slotAbsolutePath(Emotion emotion, int direction) const;

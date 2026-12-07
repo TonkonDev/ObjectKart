@@ -1,6 +1,7 @@
 #include "core/Project.h"
 
 #include "assets/ImageIO.h"
+#include "assets/PngWrite.h"
 
 #include "assets/ImageIO.h"
 #include "platform/PathUtil.h"
@@ -212,6 +213,103 @@ bool Project::removeSprite(Emotion emotion, int direction, std::string& error, b
     if (fsx::exists(path)) fsx::removeFile(path);
     target = SpriteSlot();
     dirty = true;
+    error.clear();
+    return true;
+}
+
+bool Project::fillSymmetricalSprites(std::string& error, int* filledCount)
+{
+    if (filledCount) *filledCount = 0;
+    if (root.empty()) {
+        error = "Create or open a character project first.";
+        return false;
+    }
+
+    int possible = 0;
+    for (int e = 0; e < kEmotionCount; ++e) {
+        for (int d = 0; d < kDirectionCount; ++d) {
+            const int mirror = (kDirectionCount - d) % kDirectionCount;
+            if (mirror == d) continue;
+            if (character.slot(static_cast<Emotion>(e), d).hasSprite()) continue;
+            if (!character.slot(static_cast<Emotion>(e), mirror).hasSprite()) continue;
+            ++possible;
+        }
+    }
+    if (possible == 0) {
+        error = "No empty mirrored slots to fill. Import at least one side first.";
+        return false;
+    }
+
+    pushUndo("Fill symmetrical sprites");
+    int filled = 0;
+    for (int e = 0; e < kEmotionCount; ++e) {
+        for (int d = 0; d < kDirectionCount; ++d) {
+            const int mirror = (kDirectionCount - d) % kDirectionCount;
+            if (mirror == d) continue;
+            SpriteSlot& target = character.slot(static_cast<Emotion>(e), d);
+            if (target.hasSprite()) continue;
+            const SpriteSlot& sourceSlot = character.slot(static_cast<Emotion>(e), mirror);
+            if (!sourceSlot.hasSprite()) continue;
+
+            const std::string sourcePath = slotAbsolutePath(static_cast<Emotion>(e), mirror);
+            ImageData image;
+            std::string loadError;
+            if (!loadImageRGBA(sourcePath, image, loadError)) {
+                error = "Could not read mirrored sprite: " + loadError;
+                return false;
+            }
+
+            std::vector<std::uint8_t> flipped(image.rgba.size());
+            for (int y = 0; y < image.height; ++y) {
+                for (int x = 0; x < image.width; ++x) {
+                    const size_t sourceIndex =
+                        (static_cast<size_t>(y) * image.width + (image.width - 1 - x)) * 4u;
+                    const size_t destIndex =
+                        (static_cast<size_t>(y) * image.width + x) * 4u;
+                    flipped[destIndex + 0] = image.rgba[sourceIndex + 0];
+                    flipped[destIndex + 1] = image.rgba[sourceIndex + 1];
+                    flipped[destIndex + 2] = image.rgba[sourceIndex + 2];
+                    flipped[destIndex + 3] = image.rgba[sourceIndex + 3];
+                }
+            }
+
+            std::string encoded;
+            std::string encodeError;
+            if (!encodePngRGBA(flipped.data(), image.width, image.height, encoded, encodeError)) {
+                error = "Could not encode mirrored sprite: " + encodeError;
+                return false;
+            }
+
+            const std::string relative = spriteRelativePath(static_cast<Emotion>(e), d, "png");
+            const std::string destination = fsx::join(root, relative);
+            std::string writeError;
+            if (!fsx::writeTextFile(destination, encoded, writeError)) {
+                error = "Could not write mirrored sprite: " + writeError;
+                return false;
+            }
+
+            target.relativePath = relative;
+            target.sourceWidth = image.width;
+            target.sourceHeight = image.height;
+            if (sourceSlot.pivotOverridden) {
+                target.pivotU = 1.0f - sourceSlot.pivotU;
+                target.pivotV = sourceSlot.pivotV;
+                target.pivotOverridden = true;
+            } else {
+                target.pivotU = character.defaultPivotU;
+                target.pivotV = character.defaultPivotV;
+                target.pivotOverridden = false;
+            }
+            ++filled;
+        }
+    }
+
+    if (filled == 0) {
+        error = "No empty mirrored slots could be filled.";
+        return false;
+    }
+    dirty = true;
+    if (filledCount) *filledCount = filled;
     error.clear();
     return true;
 }

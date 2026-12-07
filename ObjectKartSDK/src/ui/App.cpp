@@ -956,6 +956,17 @@ void App::drawRightPanel(float width, float height)
     ImGui::TextColored(kAccent, "Bulk import");
     if (ImGui::Button("Import 16 images...", ImVec2(-1.0f, 0.0f))) beginBulkEmotionImport();
     if (ImGui::Button("Import character folder...", ImVec2(-1.0f, 0.0f))) beginBulkDirectoryImport();
+    if (ImGui::Button("Fill by symmetrical sprites", ImVec2(-1.0f, 0.0f))) {
+        int filled = 0;
+        std::string error;
+        if (project_.fillSymmetricalSprites(error, &filled)) {
+            setStatus(std::to_string(filled) + " symmetrical sprite(s) filled.");
+        } else {
+            setStatus(error);
+        }
+    }
+    ImGui::TextColored(kMuted,
+                       "Imports only one side, then mirrors the filled slots horizontally.");
 
         ImGui::EndTabItem();
     }
