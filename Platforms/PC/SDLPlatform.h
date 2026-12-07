@@ -75,6 +75,7 @@ private:
         Pause,
         Restart,
         Debug,
+        Pseudo3D,
         Confirm,
         Back,
         MenuUp,

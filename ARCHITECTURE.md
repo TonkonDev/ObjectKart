@@ -120,8 +120,10 @@ small lateral shove, so a deliberate hit moves the other kart off its line.
 * **Progress** is tracked by arc length, checkpoint gates and lap count; a
   racer finishes when all checkpoints for the final lap are passed.
 * **Game setup** lives in `GameApp`: the Free Battle screen edits character,
-  track, opponent count and difficulty, then fills `RaceConfig`
-  (`aiDifficulty` scales AI speed/acceleration/aggression only, never the player).
+  track, opponent count, difficulty and an enemy roster (which characters may
+  appear as rivals), then fills `RaceConfig` (`aiDifficulty` scales AI
+  speed/acceleration/aggression only, never the player). Selected rivals keep
+  the field unique and shrink the participant count when the roster is short.
 * **Input buffering**: `GameApp` keeps item presses for 0.35 s and also honours
   a held item button, so activation survives fixed-step boundaries.
 * **AI** scans signed curvature ahead to pick an apex side, plans a corner-speed
@@ -175,7 +177,19 @@ Audio is split into a backend-independent director and a platform sink so the
 * Procedural skid/drift/brake cues were removed; one continuous tyre loop covers
   drift, brake scrub and spin-out. The race theme is a real recorded Ogg track;
   menu/results themes and most SFX are still silent placeholders or absent.
-* Settings expose four persisted volumes (master, music, engine, UI) and 11 rows.
+* Settings expose four persisted volumes (master, music, engine, UI), a sun and
+  shadow toggle, a pseudo-3D toggle (`F8` also flips it at runtime), and 13
+  rows. The PC/Web renderer draws a tight 512/256 px shadow map around the
+  player kart, samples it with hardware bilinear PCF, and spreads nine taps
+  over it for soft early-2000s-console shadows; other backends keep their
+  existing baked lighting.
+* Pseudo-3D / potato mode keeps the 3D simulation and chase camera, but draws
+  into a 480x270 nearest-filtered FBO. The track mesh is baked once from above
+  into a 1024px unlit map, a full-screen Mode 7 shader projects that map below
+  the horizon, and karts are upright billboards selected from an eight-angle
+  sprite atlas baked from each kart mesh. The resolved frame is upscaled with
+  nearest sampling; UI stays at full resolution. Backends that do not implement
+  the optional pseudo-3D hooks keep the normal renderer.
 
 ## Content pipeline
 

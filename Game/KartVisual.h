@@ -17,6 +17,13 @@ public:
 
     void render(Renderer& renderer, const KartBody& body) const;
 
+    // Pseudo-3D support: bake eight yaw angles into one pixel atlas, then draw
+    // the kart as a single upright billboard. No-op on backends without bake.
+    void bakeSpriteAtlas(Renderer& renderer);
+    void renderPseudo(Renderer& renderer, const Vec3& position, f32 kartYaw,
+                      const Vec3& cameraForward) const;
+    bool hasSpriteAtlas() const { return spriteAtlas_ != kInvalidTexture; }
+
     const KartDef& def() const { return *def_; }
 
 private:
@@ -24,6 +31,8 @@ private:
     MeshHandle chassis_ = kInvalidMesh;
     MeshHandle wheel_ = kInvalidMesh;
     Color racerColor_;
+    TextureHandle spriteAtlas_ = kInvalidTexture;
+    int spriteCells_ = 0;
 };
 
 } // namespace ok

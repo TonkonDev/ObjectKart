@@ -93,11 +93,6 @@ bool Race::setup(const ContentRegistry& content, const TrackDef& trackDef, const
     config_.participants = participants;
     config_.laps = config_.laps < 1 ? 1 : config_.laps;
 
-    // The player is one racer among the field; the grid order itself is
-    // shuffled in spawnGrid, so the starting row changes every race.
-    playerIndex_ = participants - 1;
-    racers_.resize(static_cast<size_t>(participants));
-
     const CharacterDef* playerCharacter = content.findCharacter(config_.playerCharacterId);
     if (!playerCharacter) {
         playerCharacter = &content.characters().front();
@@ -109,10 +104,35 @@ bool Race::setup(const ContentRegistry& content, const TrackDef& trackDef, const
     // back to the player's character when the cursor reached the end).
     std::vector<const CharacterDef*> rivalPool;
     rivalPool.reserve(content.characters().size());
-    for (const CharacterDef& character : content.characters()) {
-        if (&character != playerCharacter) rivalPool.push_back(&character);
+    if (!config_.rivalCharacterIds.empty()) {
+        for (const std::string& id : config_.rivalCharacterIds) {
+            const CharacterDef* character = content.findCharacter(id);
+            if (!character || character == playerCharacter) continue;
+            if (std::find(rivalPool.begin(), rivalPool.end(), character) == rivalPool.end()) {
+                rivalPool.push_back(character);
+            }
+        }
+    }
+    if (rivalPool.empty()) {
+        for (const CharacterDef& character : content.characters()) {
+            if (&character != playerCharacter) rivalPool.push_back(&character);
+        }
     }
     if (rivalPool.empty()) rivalPool.push_back(playerCharacter);
+
+    // Only the chosen rivals can fill the grid. Shrink the field instead of
+    // cloning a rival when the roster is shorter than the requested count.
+    const int maxParticipants = std::min(kMaxRacers, static_cast<int>(rivalPool.size()) + 1);
+    if (participants > maxParticipants) {
+        participants = maxParticipants;
+        log::warn("race participants limited to the chosen rival roster");
+    }
+    config_.participants = participants;
+
+    // The player is one racer among the field; the grid order itself is
+    // shuffled in spawnGrid, so the starting row changes every race.
+    playerIndex_ = participants - 1;
+    racers_.resize(static_cast<size_t>(participants));
 
     size_t characterCursor = 0;
     for (int i = 0; i < participants; ++i) {

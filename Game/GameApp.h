@@ -84,10 +84,25 @@ private:
     bool itemHoldFired_ = false;
     bool hadItem_ = false;
     bool showOverlay_ = false;
+    // Directional sunlight plus one cheap dynamic shadow cascade around the
+    // player's kart. Persisted in settings.json and toggleable in Settings.
+    bool sunShadows_ = true;
+    // Joke "potato mode": low-res Mode 7 floor with billboard karts. Physics,
+    // collisions and the camera stay exactly the same.
+    bool pseudo3D_ = false;
+    Vec3 pseudoTrackMin_;
+    f32 pseudoTrackSize_ = 1.0f;
+    TextureHandle itemSprite_ = kInvalidTexture;
+    TextureHandle projectileSprite_ = kInvalidTexture;
     // Close follow camera: the base distance is small so the kart, the road
     // ahead and the rivals all stay readable on a 400x240 screen.
     f32 cameraDistance_ = 5.0f;
     std::string selectedCharacterId_;
+    // Character ids allowed to appear as AI rivals. The player's own character
+    // is ignored here, so changing the player adapts the rival pool.
+    std::vector<std::string> enabledRivalIds_;
+    bool rivalSelectActive_ = false;
+    int rivalCursor_ = 0;
     std::string lastError_;
 
     std::unique_ptr<Race> race_;
@@ -99,6 +114,9 @@ private:
     // Per-frame copy of the kart bodies, shared by the skid marks and the
     // continuous effects so both run for the race and the replay.
     std::vector<KartBody> effectBodies_;
+    // Reused by renderRace for the shadow pass and the visible kart pass so
+    // interpolation is computed once and no vector is allocated per frame.
+    std::vector<KartBody> renderBodies_;
 
     // Ghost replay (time trial style) for the current track.
     struct GhostSample { f32 time = 0.0f; Vec3 position; f32 yaw = 0.0f; };
@@ -202,6 +220,9 @@ private:
     void renderCharacterSelect();
     void renderSettings();
     void renderRace();
+    void renderRacePseudo();
+    void gatherRenderBodies();
+    bool buildPseudoSprites(std::string& error);
     void renderRaceHud();
     void renderPauseOverlay();
     void renderResults();
@@ -210,6 +231,9 @@ private:
     void drawPanel(f32 x, f32 y, f32 w, f32 h, const Color& fill, const Color& borderColor);
 
     int availableRacers() const;
+    int enabledRivalCount() const;
+    bool isRivalEnabled(const std::string& id) const;
+    void toggleRival(const std::string& id);
     const CharacterDef* selectedCharacter() const;
     std::string formatTime(f32 seconds) const;
     f32 uiScale() const;

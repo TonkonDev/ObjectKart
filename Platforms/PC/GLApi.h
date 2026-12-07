@@ -60,6 +60,9 @@ typedef std::ptrdiff_t GLintptr;
 #ifndef GL_TEXTURE1
 #define GL_TEXTURE1 0x84C1
 #endif
+#ifndef GL_TEXTURE2
+#define GL_TEXTURE2 0x84C2
+#endif
 #ifndef GL_CLAMP_TO_EDGE
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
@@ -71,6 +74,33 @@ typedef std::ptrdiff_t GLintptr;
 #endif
 #ifndef GL_LEQUAL
 #define GL_LEQUAL 0x0203
+#endif
+#ifndef GL_FRAMEBUFFER
+#define GL_FRAMEBUFFER 0x8D40
+#endif
+#ifndef GL_DEPTH_ATTACHMENT
+#define GL_DEPTH_ATTACHMENT 0x8D00
+#endif
+#ifndef GL_COLOR_ATTACHMENT0
+#define GL_COLOR_ATTACHMENT0 0x8CE0
+#endif
+#ifndef GL_FRAMEBUFFER_COMPLETE
+#define GL_FRAMEBUFFER_COMPLETE 0x8CD5
+#endif
+#ifndef GL_DEPTH_COMPONENT24
+#define GL_DEPTH_COMPONENT24 0x81A6
+#endif
+#ifndef GL_TEXTURE_COMPARE_MODE
+#define GL_TEXTURE_COMPARE_MODE 0x884C
+#endif
+#ifndef GL_TEXTURE_COMPARE_FUNC
+#define GL_TEXTURE_COMPARE_FUNC 0x884D
+#endif
+#ifndef GL_COMPARE_REF_TO_TEXTURE
+#define GL_COMPARE_REF_TO_TEXTURE 0x884E
+#endif
+#ifndef GL_NONE
+#define GL_NONE 0
 #endif
 
 #endif // !__EMSCRIPTEN__
@@ -108,6 +138,14 @@ using PGL_Uniform4fv = void (APIENTRY*)(GLint, GLsizei, const GLfloat*);
 using PGL_UniformMatrix4fv = void (APIENTRY*)(GLint, GLsizei, GLboolean, const GLfloat*);
 using PGL_ActiveTexture = void (APIENTRY*)(GLenum);
 using PGL_GenerateMipmap = void (APIENTRY*)(GLenum);
+using PGL_GenFramebuffers = void (APIENTRY*)(GLsizei, GLuint*);
+using PGL_BindFramebuffer = void (APIENTRY*)(GLenum, GLuint);
+using PGL_DeleteFramebuffers = void (APIENTRY*)(GLsizei, const GLuint*);
+using PGL_FramebufferTexture2D = void (APIENTRY*)(GLenum, GLenum, GLenum, GLuint, GLint);
+using PGL_CheckFramebufferStatus = GLenum (APIENTRY*)(GLenum);
+using PGL_DrawBuffers = void (APIENTRY*)(GLsizei, const GLenum*);
+using PGL_ReadBuffer = void (APIENTRY*)(GLenum);
+using PGL_Uniform2f = void (APIENTRY*)(GLint, GLfloat, GLfloat);
 
 struct GLApi {
     PGL_GenVertexArrays GenVertexArrays = nullptr;
@@ -140,6 +178,14 @@ struct GLApi {
     PGL_UniformMatrix4fv UniformMatrix4fv = nullptr;
     PGL_ActiveTexture ActiveTexture = nullptr;
     PGL_GenerateMipmap GenerateMipmap = nullptr;
+    PGL_GenFramebuffers GenFramebuffers = nullptr;
+    PGL_BindFramebuffer BindFramebuffer = nullptr;
+    PGL_DeleteFramebuffers DeleteFramebuffers = nullptr;
+    PGL_FramebufferTexture2D FramebufferTexture2D = nullptr;
+    PGL_CheckFramebufferStatus CheckFramebufferStatus = nullptr;
+    PGL_DrawBuffers DrawBuffers = nullptr;
+    PGL_ReadBuffer ReadBuffer = nullptr;
+    PGL_Uniform2f Uniform2f = nullptr;
 
     bool loaded = false;
 };

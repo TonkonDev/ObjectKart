@@ -14,6 +14,9 @@ struct RaceConfig {
     int laps = 3;
     std::string trackId;
     std::string playerCharacterId;
+    // Character ids the player allowed as rivals. Empty means every character
+    // except the player's is eligible.
+    std::vector<std::string> rivalCharacterIds;
     bool playerAutopilot = false;
     // 0.9 = easy, 1.0 = normal, 1.08 = hard. Applied to AI speed, cornering
     // commitment and aggression; the player kart is never scaled.

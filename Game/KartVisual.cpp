@@ -2,6 +2,8 @@
 
 #include "Rendering/MeshBuilder.h"
 
+#include <cmath>
+
 namespace ok {
 
 namespace {
@@ -60,6 +62,10 @@ bool KartVisual::init(Renderer& renderer, const KartDef& def, const Color& racer
 
 void KartVisual::shutdown(Renderer& renderer)
 {
+    if (spriteAtlas_ != kInvalidTexture) {
+        renderer.destroyTexture(spriteAtlas_);
+        spriteAtlas_ = kInvalidTexture;
+    }
     if (chassis_ != kInvalidMesh) {
         renderer.destroyMesh(chassis_);
         chassis_ = kInvalidMesh;
@@ -100,6 +106,55 @@ void KartVisual::render(Renderer& renderer, const KartBody& body) const
         wheelLocal = wheelLocal * Mat4::translation(anchor);
         renderer.drawMesh(wheel_, wheelLocal * base, material);
     }
+}
+
+void KartVisual::bakeSpriteAtlas(Renderer& renderer)
+{
+    if (!def_ || chassis_ == kInvalidMesh) return;
+    constexpr int kCells = 8;
+    constexpr int kCellSize = 64;
+    if (!renderer.beginSpriteBake(kCells, kCellSize)) return;
+
+    const Mat4 projection = ortho(-1.7f, 1.7f, -1.7f, 1.7f, -4.0f, 4.0f);
+    Material flat;
+    flat.unlit = true;
+    flat.tint = Color(1, 1, 1, 1);
+
+    for (int cell = 0; cell < kCells; ++cell) {
+        renderer.setSpriteBakeCell(cell, projection);
+        const f32 yaw = (static_cast<f32>(cell) / static_cast<f32>(kCells)) * 6.2831853f;
+        const Mat4 model = Mat4::rotationY(yaw) * Mat4::translation(Vec3(0.0f, -0.5f, 0.0f));
+        renderer.drawMesh(chassis_, model, flat);
+        for (int i = 0; i < 4; ++i) {
+            Vec3 anchor = def_->wheelOffsets[i];
+            anchor.x += anchor.x >= 0.0f ? 0.10f : -0.10f;
+            const Mat4 wheelLocal = Mat4::translation(anchor);
+            renderer.drawMesh(wheel_, wheelLocal * model, flat);
+        }
+    }
+    spriteAtlas_ = renderer.endSpriteBake();
+    spriteCells_ = kCells;
+}
+
+void KartVisual::renderPseudo(Renderer& renderer, const Vec3& position, f32 kartYaw,
+                             const Vec3& cameraForward) const
+{
+    if (spriteAtlas_ == kInvalidTexture || spriteCells_ <= 0) return;
+
+    // Pick the baked view whose yaw is closest to the heading the chase camera
+    // sees. The billboard itself stays upright and camera-facing.
+    const f32 viewYaw = std::atan2(cameraForward.x, cameraForward.z);
+    const f32 relative = wrapPi(kartYaw - viewYaw);
+    const f32 step = 6.2831853f / static_cast<f32>(spriteCells_);
+    int cell = static_cast<int>(std::floor((relative + step * 0.5f) / step));
+    cell = ((cell % spriteCells_) + spriteCells_) % spriteCells_;
+
+    const f32 cellW = 1.0f / static_cast<f32>(spriteCells_);
+    // The atlas is rendered bottom-up into an FBO, so flip v for the billboard.
+    const Rect uv{cellW * static_cast<f32>(cell), 1.0f, cellW, -1.0f};
+    const f32 scale = def_ ? def_->visualScale : 1.0f;
+    renderer.drawBillboard(spriteAtlas_, position, 1.9f * scale, 1.5f * scale,
+                           Vec2(0.5f, 1.0f), uv, Color(1, 1, 1, 1), 0.0f, false);
 }
 
 } // namespace ok

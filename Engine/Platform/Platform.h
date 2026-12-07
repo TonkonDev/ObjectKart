@@ -64,6 +64,7 @@ struct InputState {
     bool leftPressed = false;
     bool rightPressed = false;
     bool toggleDebugPressed = false;
+    bool togglePseudo3DPressed = false;
     bool quitRequested = false;
 
     // Level-triggered helpers for held menu navigation.

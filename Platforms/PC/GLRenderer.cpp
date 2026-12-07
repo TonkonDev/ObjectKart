@@ -30,6 +30,7 @@ layout(location = 4) in vec2 aUV2;
 uniform mat4 uViewProj;
 uniform mat4 uModel;
 out vec3 vNormal;
+out vec3 vWorldPos;
 out vec4 vColor;
 out vec2 vUV;
 out vec2 vUV2;
@@ -37,6 +38,7 @@ void main()
 {
     vec4 world = uModel * vec4(aPos, 1.0);
     vNormal = mat3(uModel) * aNormal;
+    vWorldPos = world.xyz;
     vColor = aColor;
     vUV = aUV;
     vUV2 = aUV2;
@@ -47,11 +49,13 @@ void main()
 const char* kMeshFragmentShader = R"(#version 300 es
 precision highp float;
 in vec3 vNormal;
+in vec3 vWorldPos;
 in vec4 vColor;
 in vec2 vUV;
 in vec2 vUV2;
 uniform sampler2D uTexture;
 uniform sampler2D uLightmap;
+uniform sampler2DShadow uShadowMap;
 uniform int uUseTexture;
 uniform int uUseLightmap;
 uniform int uUnlit;
@@ -59,6 +63,9 @@ uniform vec4 uTint;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uAmbient;
+uniform mat4 uLightViewProj;
+uniform vec2 uShadowTexel;
+uniform int uUseShadow;
 out vec4 FragColor;
 void main()
 {
@@ -69,7 +76,25 @@ void main()
     vec3 light = uAmbient;
     if (uUnlit == 0) {
         float ndl = max(dot(normalize(vNormal), uSunDir), 0.0);
-        light += uSunColor * ndl;
+        float shadow = 1.0;
+        if (uUseShadow == 1 && ndl > 0.0) {
+            vec3 sc = (uLightViewProj * vec4(vWorldPos, 1.0)).xyz * 0.5 + 0.5;
+            if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0) {
+                // Low-resolution hardware PCF: every tap is bilinearly
+                // filtered by the shadow sampler, then a wide 3x3 spread
+                // softens the edge into the blurry look of early-2000s games.
+                float bias = max(0.0025 * (1.0 - ndl), 0.0006);
+                float sum = 0.0;
+                for (int y = -1; y <= 1; ++y) {
+                    for (int x = -1; x <= 1; ++x) {
+                        vec2 offset = vec2(float(x), float(y)) * uShadowTexel * 1.8;
+                        sum += texture(uShadowMap, vec3(sc.xy + offset, sc.z - bias));
+                    }
+                }
+                shadow = sum / 9.0;
+            }
+        }
+        light += uSunColor * ndl * shadow;
     }
     color.rgb *= light;
     if (uUseLightmap == 1) {
@@ -113,6 +138,87 @@ void main()
     FragColor = color;
 }
 )";
+
+const char* kShadowVertexShader = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+uniform mat4 uLightViewProj;
+uniform mat4 uModel;
+void main()
+{
+    gl_Position = uLightViewProj * uModel * vec4(aPos, 1.0);
+}
+)";
+
+const char* kShadowFragmentShader = R"(#version 300 es
+precision highp float;
+out vec4 FragColor;
+void main()
+{
+    FragColor = vec4(1.0);
+}
+)";
+
+const char* kMode7VertexShader = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aUV;
+out vec2 vUV;
+void main()
+{
+    vUV = aUV;
+    gl_Position = vec4(aPos.xy, 0.0, 1.0);
+}
+)";
+
+const char* kMode7FragmentShader = R"(#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uTrackMap;
+uniform vec3 uTrackMin;
+uniform float uTrackSize;
+uniform vec3 uCamPos;
+uniform float uCamYaw;
+uniform float uFocal;
+uniform float uAspect;
+uniform float uHorizon;
+uniform vec3 uSkyTop;
+uniform vec3 uSkyBottom;
+uniform vec3 uFogColor;
+uniform float uFogDistance;
+uniform int uScanlines;
+out vec4 FragColor;
+void main()
+{
+    // vUV.y is 0 at the bottom of the full-screen quad and 1 at the top.
+    float screenY = vUV.y;
+    vec3 color;
+    if (screenY >= uHorizon) {
+        float t = clamp((screenY - uHorizon) / max(1.0 - uHorizon, 0.001), 0.0, 1.0);
+        color = mix(uSkyBottom, uSkyTop, t);
+    } else {
+        float below = max(uHorizon - screenY, 0.0001);
+        float distance = (uCamPos.y * uFocal) / below;
+        float lateral = (vUV.x - 0.5) * 2.0 * distance * uAspect / uFocal;
+        float s = sin(uCamYaw);
+        float c = cos(uCamYaw);
+        vec2 world = uCamPos.xz + vec2(s, c) * distance + vec2(c, -s) * lateral;
+        vec2 uv = vec2((world.x - uTrackMin.x) / uTrackSize,
+                       1.0 - (world.y - uTrackMin.z) / uTrackSize);
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+            color = vec3(0.24, 0.38, 0.20);
+        } else {
+            color = texture(uTrackMap, uv).rgb;
+            float fog = clamp(distance / uFogDistance, 0.0, 1.0);
+            color = mix(color, uFogColor, fog * fog);
+        }
+        float edge = smoothstep(0.0, 0.02, uHorizon - screenY);
+        color = mix(uSkyBottom, color, edge);
+    }
+    if (uScanlines == 1 && mod(gl_FragCoord.y, 2.0) < 1.0) color *= 0.88;
+    FragColor = vec4(color, 1.0);
+}
+)";
 #else // !__EMSCRIPTEN__
 const char* kMeshVertexShader = R"(#version 330 core
 layout(location = 0) in vec3 aPos;
@@ -123,6 +229,7 @@ layout(location = 4) in vec2 aUV2;
 uniform mat4 uViewProj;
 uniform mat4 uModel;
 out vec3 vNormal;
+out vec3 vWorldPos;
 out vec4 vColor;
 out vec2 vUV;
 out vec2 vUV2;
@@ -130,6 +237,7 @@ void main()
 {
     vec4 world = uModel * vec4(aPos, 1.0);
     vNormal = mat3(uModel) * aNormal;
+    vWorldPos = world.xyz;
     vColor = aColor;
     vUV = aUV;
     vUV2 = aUV2;
@@ -139,11 +247,13 @@ void main()
 
 const char* kMeshFragmentShader = R"(#version 330 core
 in vec3 vNormal;
+in vec3 vWorldPos;
 in vec4 vColor;
 in vec2 vUV;
 in vec2 vUV2;
 uniform sampler2D uTexture;
 uniform sampler2D uLightmap;
+uniform sampler2DShadow uShadowMap;
 uniform int uUseTexture;
 uniform int uUseLightmap;
 uniform int uUnlit;
@@ -151,6 +261,9 @@ uniform vec4 uTint;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uAmbient;
+uniform mat4 uLightViewProj;
+uniform vec2 uShadowTexel;
+uniform int uUseShadow;
 out vec4 FragColor;
 void main()
 {
@@ -161,7 +274,25 @@ void main()
     vec3 light = uAmbient;
     if (uUnlit == 0) {
         float ndl = max(dot(normalize(vNormal), uSunDir), 0.0);
-        light += uSunColor * ndl;
+        float shadow = 1.0;
+        if (uUseShadow == 1 && ndl > 0.0) {
+            vec3 sc = (uLightViewProj * vec4(vWorldPos, 1.0)).xyz * 0.5 + 0.5;
+            if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0) {
+                // Low-resolution hardware PCF: every tap is bilinearly
+                // filtered by the shadow sampler, then a wide 3x3 spread
+                // softens the edge into the blurry look of early-2000s games.
+                float bias = max(0.0025 * (1.0 - ndl), 0.0006);
+                float sum = 0.0;
+                for (int y = -1; y <= 1; ++y) {
+                    for (int x = -1; x <= 1; ++x) {
+                        vec2 offset = vec2(float(x), float(y)) * uShadowTexel * 1.8;
+                        sum += texture(uShadowMap, vec3(sc.xy + offset, sc.z - bias));
+                    }
+                }
+                shadow = sum / 9.0;
+            }
+        }
+        light += uSunColor * ndl * shadow;
     }
     color.rgb *= light;
     if (uUseLightmap == 1) {
@@ -201,6 +332,83 @@ void main()
     }
     if (color.a < 0.01) discard;
     FragColor = color;
+}
+)";
+
+const char* kShadowVertexShader = R"(#version 330 core
+layout(location = 0) in vec3 aPos;
+uniform mat4 uLightViewProj;
+uniform mat4 uModel;
+void main()
+{
+    gl_Position = uLightViewProj * uModel * vec4(aPos, 1.0);
+}
+)";
+
+const char* kShadowFragmentShader = R"(#version 330 core
+out vec4 FragColor;
+void main()
+{
+    FragColor = vec4(1.0);
+}
+)";
+
+const char* kMode7VertexShader = R"(#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aUV;
+out vec2 vUV;
+void main()
+{
+    vUV = aUV;
+    gl_Position = vec4(aPos.xy, 0.0, 1.0);
+}
+)";
+
+const char* kMode7FragmentShader = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D uTrackMap;
+uniform vec3 uTrackMin;
+uniform float uTrackSize;
+uniform vec3 uCamPos;
+uniform float uCamYaw;
+uniform float uFocal;
+uniform float uAspect;
+uniform float uHorizon;
+uniform vec3 uSkyTop;
+uniform vec3 uSkyBottom;
+uniform vec3 uFogColor;
+uniform float uFogDistance;
+uniform int uScanlines;
+out vec4 FragColor;
+void main()
+{
+    // vUV.y is 0 at the bottom of the full-screen quad and 1 at the top.
+    float screenY = vUV.y;
+    vec3 color;
+    if (screenY >= uHorizon) {
+        float t = clamp((screenY - uHorizon) / max(1.0 - uHorizon, 0.001), 0.0, 1.0);
+        color = mix(uSkyBottom, uSkyTop, t);
+    } else {
+        float below = max(uHorizon - screenY, 0.0001);
+        float distance = (uCamPos.y * uFocal) / below;
+        float lateral = (vUV.x - 0.5) * 2.0 * distance * uAspect / uFocal;
+        float s = sin(uCamYaw);
+        float c = cos(uCamYaw);
+        vec2 world = uCamPos.xz + vec2(s, c) * distance + vec2(c, -s) * lateral;
+        vec2 uv = vec2((world.x - uTrackMin.x) / uTrackSize,
+                       1.0 - (world.y - uTrackMin.z) / uTrackSize);
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+            color = vec3(0.24, 0.38, 0.20);
+        } else {
+            color = texture(uTrackMap, uv).rgb;
+            float fog = clamp(distance / uFogDistance, 0.0, 1.0);
+            color = mix(color, uFogColor, fog * fog);
+        }
+        float edge = smoothstep(0.0, 0.02, uHorizon - screenY);
+        color = mix(uSkyBottom, color, edge);
+    }
+    if (uScanlines == 1 && mod(gl_FragCoord.y, 2.0) < 1.0) color *= 0.88;
+    FragColor = vec4(color, 1.0);
 }
 )";
 #endif // !__EMSCRIPTEN__
@@ -267,6 +475,14 @@ bool GLRenderer::init(void* nativeWindow, int width, int height)
     loaded &= (OK_LOAD_PROC(UniformMatrix4fv, glUniformMatrix4fv), true);
     loaded &= (OK_LOAD_PROC(ActiveTexture, glActiveTexture), true);
     loaded &= (OK_LOAD_PROC(GenerateMipmap, glGenerateMipmap), true);
+    loaded &= (OK_LOAD_PROC(GenFramebuffers, glGenFramebuffers), true);
+    loaded &= (OK_LOAD_PROC(BindFramebuffer, glBindFramebuffer), true);
+    loaded &= (OK_LOAD_PROC(DeleteFramebuffers, glDeleteFramebuffers), true);
+    loaded &= (OK_LOAD_PROC(FramebufferTexture2D, glFramebufferTexture2D), true);
+    loaded &= (OK_LOAD_PROC(CheckFramebufferStatus, glCheckFramebufferStatus), true);
+    loaded &= (OK_LOAD_PROC(DrawBuffers, glDrawBuffers), true);
+    loaded &= (OK_LOAD_PROC(ReadBuffer, glReadBuffer), true);
+    loaded &= (OK_LOAD_PROC(Uniform2f, glUniform2f), true);
 #undef OK_LOAD_PROC
     if (!loaded) {
         log::error("GLRenderer: OpenGL 3.3 functions unavailable");
@@ -288,9 +504,18 @@ bool GLRenderer::init(void* nativeWindow, int width, int height)
         log::error(error);
         return false;
     }
+    if (!createShadowMap(error)) {
+        // Shadows are an optional extra: keep the game running with direct
+        // sunlight when a driver cannot provide a depth framebuffer.
+        log::error(error);
+    }
     if (!createDynamicBuffers(error)) {
         log::error(error);
         return false;
+    }
+    if (!createPseudo3DResources(error)) {
+        // Pseudo-3D is optional; the normal renderer still runs without it.
+        log::error(error);
     }
 
     ready_ = true;
@@ -323,10 +548,87 @@ void GLRenderer::shutdown()
         glapi.DeleteBuffers(1, &uiEbo_);
         uiVao_ = uiVbo_ = uiEbo_ = 0;
     }
+    if (shadowTexture_) glDeleteTextures(1, &shadowTexture_);
+    if (shadowFbo_) glapi.DeleteFramebuffers(1, &shadowFbo_);
+    shadowTexture_ = shadowFbo_ = 0;
+    shadowValid_ = false;
+    if (pseudoColor_) glDeleteTextures(1, &pseudoColor_);
+    if (pseudoDepth_) glDeleteTextures(1, &pseudoDepth_);
+    if (pseudoFbo_) glapi.DeleteFramebuffers(1, &pseudoFbo_);
+    pseudoColor_ = pseudoDepth_ = pseudoFbo_ = 0;
+    if (trackTexture_) glDeleteTextures(1, &trackTexture_);
+    if (trackDepth_) glDeleteTextures(1, &trackDepth_);
+    if (trackFbo_) glapi.DeleteFramebuffers(1, &trackFbo_);
+    trackTexture_ = trackDepth_ = trackFbo_ = 0;
+    if (spriteColor_) glDeleteTextures(1, &spriteColor_);
+    if (spriteDepth_) glDeleteTextures(1, &spriteDepth_);
+    if (spriteFbo_) glapi.DeleteFramebuffers(1, &spriteFbo_);
+    spriteColor_ = spriteDepth_ = spriteFbo_ = 0;
+    if (fullscreenVao_) glapi.DeleteVertexArrays(1, &fullscreenVao_);
+    if (fullscreenVbo_) glapi.DeleteBuffers(1, &fullscreenVbo_);
+    if (fullscreenEbo_) glapi.DeleteBuffers(1, &fullscreenEbo_);
+    fullscreenVao_ = fullscreenVbo_ = fullscreenEbo_ = 0;
+    if (mode7Program_) glapi.DeleteProgram(mode7Program_);
+    if (shadowProgram_) glapi.DeleteProgram(shadowProgram_);
     if (meshProgram_) glapi.DeleteProgram(meshProgram_);
     if (quadProgram_) glapi.DeleteProgram(quadProgram_);
-    meshProgram_ = quadProgram_ = 0;
+    mode7Program_ = shadowProgram_ = meshProgram_ = quadProgram_ = 0;
     ready_ = false;
+}
+
+bool GLRenderer::createShadowMap(std::string& error)
+{
+#ifdef __EMSCRIPTEN__
+    // The low resolution is intentional: it softens the edge and matches the
+    // chunky shadow look of early-2000s console games while remaining cheap on
+    // mobile GPUs.
+    shadowSize_ = 256;
+#else
+    shadowSize_ = 512;
+#endif
+
+    glGenTextures(1, &shadowTexture_);
+    if (!shadowTexture_) {
+        error = "could not create the shadow texture";
+        return false;
+    }
+    glBindTexture(GL_TEXTURE_2D, shadowTexture_);
+    // LINEAR is valid here because the texture is sampled as sampler2DShadow:
+    // the comparison mode turns those filtered taps into hardware PCF. That is
+    // what removes the nearest-neighbour blocks while keeping the low-res look.
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, shadowSize_, shadowSize_, 0,
+                 GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    glapi.GenFramebuffers(1, &shadowFbo_);
+    if (!shadowFbo_) {
+        glDeleteTextures(1, &shadowTexture_);
+        shadowTexture_ = 0;
+        error = "could not create the shadow framebuffer";
+        return false;
+    }
+    glapi.BindFramebuffer(GL_FRAMEBUFFER, shadowFbo_);
+    glapi.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D,
+                               shadowTexture_, 0);
+    const GLenum noColor = GL_NONE;
+    glapi.DrawBuffers(1, &noColor);
+    glapi.ReadBuffer(GL_NONE);
+    const GLenum status = glapi.CheckFramebufferStatus(GL_FRAMEBUFFER);
+    glapi.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        glapi.DeleteFramebuffers(1, &shadowFbo_);
+        glDeleteTextures(1, &shadowTexture_);
+        shadowFbo_ = shadowTexture_ = 0;
+        error = "shadow framebuffer is incomplete";
+        return false;
+    }
+    return true;
 }
 
 unsigned int GLRenderer::compileShader(unsigned int type, const char* source, std::string& error)
@@ -383,6 +685,32 @@ bool GLRenderer::createPrograms(std::string& error)
     meshSunDirLoc_ = glapi.GetUniformLocation(meshProgram_, "uSunDir");
     meshSunColorLoc_ = glapi.GetUniformLocation(meshProgram_, "uSunColor");
     meshAmbientLoc_ = glapi.GetUniformLocation(meshProgram_, "uAmbient");
+    meshShadowMapLoc_ = glapi.GetUniformLocation(meshProgram_, "uShadowMap");
+    meshUseShadowLoc_ = glapi.GetUniformLocation(meshProgram_, "uUseShadow");
+    meshLightViewProjLoc_ = glapi.GetUniformLocation(meshProgram_, "uLightViewProj");
+    meshShadowTexelLoc_ = glapi.GetUniformLocation(meshProgram_, "uShadowTexel");
+
+    const unsigned int shadowVs = compileShader(GL_VERTEX_SHADER, kShadowVertexShader, error);
+    if (!shadowVs) return false;
+    const unsigned int shadowFs = compileShader(GL_FRAGMENT_SHADER, kShadowFragmentShader, error);
+    if (!shadowFs) return false;
+    shadowProgram_ = glapi.CreateProgram();
+    glapi.AttachShader(shadowProgram_, shadowVs);
+    glapi.AttachShader(shadowProgram_, shadowFs);
+    glapi.LinkProgram(shadowProgram_);
+    glapi.DeleteShader(shadowVs);
+    glapi.DeleteShader(shadowFs);
+    glapi.GetProgramiv(shadowProgram_, GL_LINK_STATUS, &status);
+    if (!status) {
+        GLint length = 0;
+        glapi.GetProgramiv(shadowProgram_, GL_INFO_LOG_LENGTH, &length);
+        std::string info(static_cast<size_t>(length > 1 ? length : 1), '\0');
+        glapi.GetProgramInfoLog(shadowProgram_, length, nullptr, &info[0]);
+        error = "shadow program link failed: " + info;
+        return false;
+    }
+    shadowViewProjLoc_ = glapi.GetUniformLocation(shadowProgram_, "uLightViewProj");
+    shadowModelLoc_ = glapi.GetUniformLocation(shadowProgram_, "uModel");
 
     const unsigned int quadVs = compileShader(GL_VERTEX_SHADER, kQuadVertexShader, error);
     if (!quadVs) return false;
@@ -408,6 +736,48 @@ bool GLRenderer::createPrograms(std::string& error)
     quadMvpLoc_ = glapi.GetUniformLocation(quadProgram_, "uMVP");
     quadTextureLoc_ = glapi.GetUniformLocation(quadProgram_, "uTexture");
     quadUseTextureLoc_ = glapi.GetUniformLocation(quadProgram_, "uUseTexture");
+
+    const unsigned int mode7Vs = compileShader(GL_VERTEX_SHADER, kMode7VertexShader, error);
+    if (!mode7Vs) return false;
+    const unsigned int mode7Fs = compileShader(GL_FRAGMENT_SHADER, kMode7FragmentShader, error);
+    if (!mode7Fs) return false;
+    mode7Program_ = glapi.CreateProgram();
+    glapi.AttachShader(mode7Program_, mode7Vs);
+    glapi.AttachShader(mode7Program_, mode7Fs);
+    glapi.LinkProgram(mode7Program_);
+    glapi.DeleteShader(mode7Vs);
+    glapi.DeleteShader(mode7Fs);
+
+    glapi.GetProgramiv(mode7Program_, GL_LINK_STATUS, &status);
+    if (!status) {
+        GLint length = 0;
+        glapi.GetProgramiv(mode7Program_, GL_INFO_LOG_LENGTH, &length);
+        std::string info(static_cast<size_t>(length > 1 ? length : 1), '\0');
+        glapi.GetProgramInfoLog(mode7Program_, length, nullptr, &info[0]);
+        error = "mode7 program link failed: " + info;
+        return false;
+    }
+    mode7TrackLoc_ = glapi.GetUniformLocation(mode7Program_, "uTrackMap");
+    mode7MinLoc_ = glapi.GetUniformLocation(mode7Program_, "uTrackMin");
+    mode7SizeLoc_ = glapi.GetUniformLocation(mode7Program_, "uTrackSize");
+    mode7CamLoc_ = glapi.GetUniformLocation(mode7Program_, "uCamPos");
+    mode7YawLoc_ = glapi.GetUniformLocation(mode7Program_, "uCamYaw");
+    mode7FocalLoc_ = glapi.GetUniformLocation(mode7Program_, "uFocal");
+    mode7AspectLoc_ = glapi.GetUniformLocation(mode7Program_, "uAspect");
+    mode7HorizonLoc_ = glapi.GetUniformLocation(mode7Program_, "uHorizon");
+    mode7SkyTopLoc_ = glapi.GetUniformLocation(mode7Program_, "uSkyTop");
+    mode7SkyBottomLoc_ = glapi.GetUniformLocation(mode7Program_, "uSkyBottom");
+    mode7FogLoc_ = glapi.GetUniformLocation(mode7Program_, "uFogColor");
+    mode7FogDistanceLoc_ = glapi.GetUniformLocation(mode7Program_, "uFogDistance");
+    mode7ScanlinesLoc_ = glapi.GetUniformLocation(mode7Program_, "uScanlines");
+
+    glapi.UseProgram(meshProgram_);
+    glapi.Uniform1i(meshTextureLoc_, 0);
+    glapi.Uniform1i(meshLightmapLoc_, 1);
+    glapi.Uniform1i(meshShadowMapLoc_, 2);
+    glapi.UseProgram(quadProgram_);
+    glapi.Uniform1i(quadTextureLoc_, 0);
+    glapi.UseProgram(0);
     return true;
 }
 
@@ -436,6 +806,38 @@ bool GLRenderer::createDynamicBuffers(std::string& error)
     setupQuadVao(uiVao_, uiVbo_, uiEbo_);
     if (!dynamicVao_ || !uiVao_) {
         error = "failed to create dynamic vertex buffers";
+        return false;
+    }
+
+    // Static NDC quad for the Mode 7 floor and the low-res blit.
+    glapi.GenVertexArrays(1, &fullscreenVao_);
+    glapi.BindVertexArray(fullscreenVao_);
+    glapi.GenBuffers(1, &fullscreenVbo_);
+    glapi.BindBuffer(GL_ARRAY_BUFFER, fullscreenVbo_);
+    const BatchVertex verts[4] = {
+        {Vec3(-1.0f, -1.0f, 0.0f), Vec2(0.0f, 0.0f), Color(1, 1, 1, 1)},
+        {Vec3(1.0f, -1.0f, 0.0f), Vec2(1.0f, 0.0f), Color(1, 1, 1, 1)},
+        {Vec3(1.0f, 1.0f, 0.0f), Vec2(1.0f, 1.0f), Color(1, 1, 1, 1)},
+        {Vec3(-1.0f, 1.0f, 0.0f), Vec2(0.0f, 1.0f), Color(1, 1, 1, 1)},
+    };
+    const u32 indices[6] = {0, 1, 2, 0, 2, 3};
+    glapi.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(sizeof(verts)), verts, GL_STATIC_DRAW);
+    glapi.EnableVertexAttribArray(0);
+    glapi.VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(BatchVertex),
+                             reinterpret_cast<const void*>(0));
+    glapi.EnableVertexAttribArray(1);
+    glapi.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(BatchVertex),
+                             reinterpret_cast<const void*>(sizeof(f32) * 3));
+    glapi.EnableVertexAttribArray(2);
+    glapi.VertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(BatchVertex),
+                             reinterpret_cast<const void*>(sizeof(f32) * 5));
+    glapi.GenBuffers(1, &fullscreenEbo_);
+    glapi.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, fullscreenEbo_);
+    glapi.BufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(sizeof(indices)), indices,
+                     GL_STATIC_DRAW);
+    glapi.BindVertexArray(0);
+    if (!fullscreenVao_) {
+        error = "failed to create the fullscreen quad";
         return false;
     }
     return true;
@@ -530,6 +932,10 @@ void GLRenderer::beginFrame(const Color& clearColor)
 {
     if (!ready_) return;
     lightingUploaded_ = false;
+    shadowPass_ = false;
+    shadowValid_ = false;
+    glapi.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     stats_ = RenderStats();
     glViewport(0, 0, width_, height_);
     glClearColor(clearColor.r, clearColor.g, clearColor.b, clearColor.a);
@@ -554,11 +960,71 @@ void GLRenderer::setCamera(const Mat4& view, const Mat4& projection, const Vec3&
     cameraForward_ = normalize(Vec3(-view.m[2], -view.m[6], -view.m[10]));
 }
 
+void GLRenderer::setSunEnabled(bool enabled)
+{
+    if (sunEnabled_ == enabled) return;
+    sunEnabled_ = enabled;
+    lightingUploaded_ = false;
+    shadowValid_ = false;
+}
+
+bool GLRenderer::beginShadowPass(const Vec3& focus, f32 radius)
+{
+    if (!ready_ || !sunEnabled_ || !shadowProgram_ || !shadowFbo_ || !shadowTexture_) return false;
+
+    // One tight cascade around the player instead of a whole-world map: the
+    // karts are the only moving casters, and the 256/512 px target keeps the
+    // shadows soft and inexpensive without a geometry-heavy second pass.
+    const f32 extent = clampf(radius, 8.0f, 45.0f);
+    const Vec3 sun = normalize(Vec3(-0.42f, 0.80f, 0.43f));
+    const Mat4 lightView = lookAt(focus + sun * 60.0f, focus, Vec3(0.0f, 1.0f, 0.0f));
+    const Mat4 lightProjection =
+        ortho(-extent, extent, -extent, extent, 0.1f, 140.0f);
+    lightViewProj_ = lightView * lightProjection;
+
+    glapi.BindFramebuffer(GL_FRAMEBUFFER, shadowFbo_);
+    glViewport(0, 0, shadowSize_, shadowSize_);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    shadowPass_ = true;
+    return true;
+}
+
+void GLRenderer::endShadowPass()
+{
+    if (!shadowPass_) return;
+    shadowPass_ = false;
+    glapi.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width_, height_);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_TRUE);
+    shadowValid_ = true;
+
+    glapi.ActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, shadowTexture_);
+    glapi.ActiveTexture(GL_TEXTURE0);
+}
+
 void GLRenderer::drawMesh(MeshHandle mesh, const Mat4& model, const Material& material)
 {
     if (!ready_ || mesh == kInvalidMesh || mesh > meshes_.size()) return;
     GpuMesh& gpu = meshes_[mesh - 1];
     if (!gpu.alive) return;
+
+    if (shadowPass_) {
+        glapi.UseProgram(shadowProgram_);
+        glapi.UniformMatrix4fv(shadowViewProjLoc_, 1, GL_FALSE, lightViewProj_.m);
+        glapi.UniformMatrix4fv(shadowModelLoc_, 1, GL_FALSE, model.m);
+        glapi.BindVertexArray(gpu.vao);
+        glDrawElements(GL_TRIANGLES, gpu.indexCount, GL_UNSIGNED_INT, nullptr);
+        glapi.BindVertexArray(0);
+        return;
+    }
 
     flushBatch();
 
@@ -584,15 +1050,29 @@ void GLRenderer::drawMesh(MeshHandle mesh, const Mat4& model, const Material& ma
     }
     glapi.Uniform4fv(meshTintLoc_, 1, &material.tint.r);
     glapi.Uniform1i(meshUnlitLoc_, material.unlit ? 1 : 0);
-    // Lighting is constant for the whole frame; upload once.
+    // Lighting is constant for the whole frame; upload once. Turning the sun
+    // off raises ambient slightly so the scene is still readable at night.
     if (!lightingUploaded_) {
         const f32 sunDir[3] = {-0.42f, 0.80f, 0.43f};
         const f32 sunColor[3] = {0.62f, 0.60f, 0.55f};
+        const f32 noSunColor[3] = {0.0f, 0.0f, 0.0f};
         const f32 ambient[3] = {0.55f, 0.56f, 0.60f};
+        const f32 noSunAmbient[3] = {0.76f, 0.77f, 0.80f};
         glapi.Uniform3fv(meshSunDirLoc_, 1, sunDir);
-        glapi.Uniform3fv(meshSunColorLoc_, 1, sunColor);
-        glapi.Uniform3fv(meshAmbientLoc_, 1, ambient);
+        glapi.Uniform3fv(meshSunColorLoc_, 1, sunEnabled_ ? sunColor : noSunColor);
+        glapi.Uniform3fv(meshAmbientLoc_, 1, sunEnabled_ ? ambient : noSunAmbient);
         lightingUploaded_ = true;
+    }
+
+    const bool useShadow = sunEnabled_ && shadowValid_;
+    glapi.Uniform1i(meshUseShadowLoc_, useShadow ? 1 : 0);
+    if (useShadow) {
+        glapi.UniformMatrix4fv(meshLightViewProjLoc_, 1, GL_FALSE, lightViewProj_.m);
+        const f32 texel = 1.0f / static_cast<f32>(shadowSize_);
+        glapi.Uniform2f(meshShadowTexelLoc_, texel, texel);
+        glapi.ActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, shadowTexture_);
+        glapi.ActiveTexture(GL_TEXTURE0);
     }
 
     glapi.BindVertexArray(gpu.vao);
@@ -739,6 +1219,301 @@ void GLRenderer::flushBatch()
     batchVertices_.clear();
     batchIndices_.clear();
     batchActive_ = false;
+}
+
+bool GLRenderer::createFramebufferTexture(unsigned int& fbo, unsigned int& color,
+                                          unsigned int& depth, int width, int height,
+                                          std::string& error)
+{
+    if (width <= 0 || height <= 0) {
+        error = "invalid framebuffer size";
+        return false;
+    }
+    glGenTextures(1, &color);
+    glBindTexture(GL_TEXTURE_2D, color);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                 nullptr);
+
+    glGenTextures(1, &depth);
+    glBindTexture(GL_TEXTURE_2D, depth);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, width, height, 0,
+                 GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    glapi.GenFramebuffers(1, &fbo);
+    glapi.BindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glapi.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+    glapi.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
+    const GLenum drawBuffer = GL_COLOR_ATTACHMENT0;
+    glapi.DrawBuffers(1, &drawBuffer);
+    const GLenum status = glapi.CheckFramebufferStatus(GL_FRAMEBUFFER);
+    glapi.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        glapi.DeleteFramebuffers(1, &fbo);
+        glDeleteTextures(1, &color);
+        glDeleteTextures(1, &depth);
+        fbo = color = depth = 0;
+        error = "pseudo-3D framebuffer is incomplete";
+        return false;
+    }
+    return true;
+}
+
+bool GLRenderer::createPseudo3DResources(std::string& error)
+{
+    if (pseudoFbo_) return true;
+    const bool ok = createFramebufferTexture(pseudoFbo_, pseudoColor_, pseudoDepth_, pseudoWidth_,
+                                             pseudoHeight_, error);
+    return ok;
+}
+
+void GLRenderer::drawFullscreenQuad(unsigned int program)
+{
+    if (!fullscreenVao_ || !program) return;
+    glapi.UseProgram(program);
+    glapi.BindVertexArray(fullscreenVao_);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+    glapi.BindVertexArray(0);
+}
+
+bool GLRenderer::beginPseudo3D()
+{
+    if (!ready_ || !pseudoFbo_ || !mode7Program_ || !trackMapReady_) return false;
+    pseudoSavedView_ = view_;
+    pseudoSavedProjection_ = projection_;
+    pseudoSavedEye_ = cameraEye_;
+    pseudoActive_ = true;
+
+    glapi.BindFramebuffer(GL_FRAMEBUFFER, pseudoFbo_);
+    glViewport(0, 0, pseudoWidth_, pseudoHeight_);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    // glClear respects the depth mask, so enable writes for the clear or the
+    // sprite pass inherits an undefined depth buffer and rejects every kart.
+    glDepthMask(GL_TRUE);
+    glClearColor(0.45f, 0.68f, 0.92f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glDepthMask(GL_FALSE);
+    return true;
+}
+
+void GLRenderer::drawPseudo3DFloor(const Pseudo3DView& view)
+{
+    if (!pseudoActive_ || !mode7Program_) return;
+
+    // Build a level camera from the Mode 7 parameters so billboards drawn later
+    // line up with the floor instead of using the pitched 3D chase camera.
+    const f32 focal = maxf(view.focal, 0.1f);
+    const f32 fov = 2.0f * std::atan(1.0f / focal);
+    const Vec3 forward(std::sin(view.cameraYaw), 0.0f, std::cos(view.cameraYaw));
+    const Mat4 pseudoView = lookAt(view.cameraPos, view.cameraPos + forward, Vec3(0, 1, 0));
+    const Mat4 pseudoProjection = perspective(fov, maxf(view.aspect, 0.1f), 0.2f, 700.0f);
+    setCamera(pseudoView, pseudoProjection, view.cameraPos);
+
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+
+    const f32 fog[3] = {view.fogColor.r, view.fogColor.g, view.fogColor.b};
+    const f32 skyTop[3] = {view.skyTop.r, view.skyTop.g, view.skyTop.b};
+    const f32 skyBottom[3] = {view.skyBottom.r, view.skyBottom.g, view.skyBottom.b};
+    const f32 cam[3] = {view.cameraPos.x, view.cameraPos.y, view.cameraPos.z};
+    const f32 trackMin[3] = {trackMin_.x, trackMin_.y, trackMin_.z};
+
+    glapi.UseProgram(mode7Program_);
+    glapi.ActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, trackTexture_);
+    glapi.Uniform1i(mode7TrackLoc_, 0);
+    glapi.Uniform3fv(mode7MinLoc_, 1, trackMin);
+    glapi.Uniform1f(mode7SizeLoc_, trackSize_);
+    glapi.Uniform3fv(mode7CamLoc_, 1, cam);
+    glapi.Uniform1f(mode7YawLoc_, view.cameraYaw);
+    glapi.Uniform1f(mode7FocalLoc_, focal);
+    glapi.Uniform1f(mode7AspectLoc_, maxf(view.aspect, 0.1f));
+    glapi.Uniform1f(mode7HorizonLoc_, clampf(view.horizon, 0.05f, 0.95f));
+    glapi.Uniform3fv(mode7SkyTopLoc_, 1, skyTop);
+    glapi.Uniform3fv(mode7SkyBottomLoc_, 1, skyBottom);
+    glapi.Uniform3fv(mode7FogLoc_, 1, fog);
+    glapi.Uniform1f(mode7FogDistanceLoc_, maxf(view.fogDistance, 1.0f));
+    glapi.Uniform1i(mode7ScanlinesLoc_, view.scanlines ? 1 : 0);
+    drawFullscreenQuad(mode7Program_);
+
+    // Sprites are alpha cutouts drawn back-to-front by the game.
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    stats_.drawCalls += 1;
+}
+
+void GLRenderer::endPseudo3D()
+{
+    if (!pseudoActive_) return;
+    pseudoActive_ = false;
+    flushBatch();
+
+    glapi.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width_, height_);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_BLEND);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    const f32 windowAspect = height_ > 0 ? static_cast<f32>(width_) / static_cast<f32>(height_) : 1.0f;
+    const f32 gameAspect = static_cast<f32>(pseudoWidth_) / static_cast<f32>(pseudoHeight_);
+    f32 sx = 1.0f;
+    f32 sy = 1.0f;
+    if (windowAspect > gameAspect) {
+        sx = gameAspect / windowAspect;
+    } else {
+        sy = windowAspect / gameAspect;
+    }
+    const Mat4 scale = Mat4::scale(Vec3(sx, sy, 1.0f));
+
+    glapi.UseProgram(quadProgram_);
+    glapi.UniformMatrix4fv(quadMvpLoc_, 1, GL_FALSE, scale.m);
+    glapi.Uniform1i(quadUseTextureLoc_, 1);
+    glapi.ActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, pseudoColor_);
+    glapi.Uniform1i(quadTextureLoc_, 0);
+    drawFullscreenQuad(quadProgram_);
+
+    setCamera(pseudoSavedView_, pseudoSavedProjection_, pseudoSavedEye_);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+bool GLRenderer::bakeTrackMap(MeshHandle trackMesh, const Vec3& boundsMin,
+                              const Vec3& boundsSize, int resolution)
+{
+    if (!ready_ || trackMesh == kInvalidMesh) return false;
+    if (resolution <= 0) resolution = 1024;
+    if (resolution > static_cast<int>(2048)) resolution = 2048;
+
+    if (trackFbo_ && trackResolution_ != resolution) {
+        glDeleteTextures(1, &trackTexture_);
+        glDeleteTextures(1, &trackDepth_);
+        glapi.DeleteFramebuffers(1, &trackFbo_);
+        trackTexture_ = trackDepth_ = trackFbo_ = 0;
+        trackMapReady_ = false;
+    }
+    if (!trackFbo_) {
+        std::string error;
+        if (!createFramebufferTexture(trackFbo_, trackTexture_, trackDepth_, resolution, resolution,
+                                      error)) {
+            log::error(error);
+            return false;
+        }
+        trackResolution_ = resolution;
+    }
+
+    const f32 halfExtent = maxf(maxf(boundsSize.x, boundsSize.z) * 0.5f, 1.0f);
+    const Vec3 center(boundsMin.x + boundsSize.x * 0.5f, 0.0f,
+                      boundsMin.z + boundsSize.z * 0.5f);
+    trackMin_ = Vec3(center.x - halfExtent, 0.0f, center.z - halfExtent);
+    trackSize_ = halfExtent * 2.0f;
+
+    const Mat4 savedView = view_;
+    const Mat4 savedProjection = projection_;
+    const Vec3 savedEye = cameraEye_;
+
+    glapi.BindFramebuffer(GL_FRAMEBUFFER, trackFbo_);
+    glViewport(0, 0, trackResolution_, trackResolution_);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glClearColor(0.24f, 0.38f, 0.20f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    const Vec3 eye(center.x, 300.0f, center.z);
+    const Mat4 bakeView = lookAt(eye, center, Vec3(0.0f, 0.0f, -1.0f));
+    const Mat4 bakeProjection = ortho(-halfExtent, halfExtent, -halfExtent, halfExtent, 0.1f, 600.0f);
+    setCamera(bakeView, bakeProjection, eye);
+
+    Material flat;
+    flat.unlit = true;
+    flat.tint = Color(1, 1, 1, 1);
+    drawMesh(trackMesh, Mat4::identity(), flat);
+
+    log::info("pseudo-3D track map baked: size=" + std::to_string(resolution) +
+              " extent=" + std::to_string(static_cast<double>(halfExtent) * 2.0));
+
+    glapi.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width_, height_);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    setCamera(savedView, savedProjection, savedEye);
+    trackMapReady_ = true;
+    return true;
+}
+
+bool GLRenderer::beginSpriteBake(int cells, int cellSize)
+{
+    if (!ready_ || cells <= 0 || cellSize <= 0) return false;
+    if (spriteBaking_) endSpriteBake();
+
+    const int width = cells * cellSize;
+    std::string error;
+    if (!createFramebufferTexture(spriteFbo_, spriteColor_, spriteDepth_, width, cellSize,
+                                  error)) {
+        log::error(error);
+        return false;
+    }
+    spriteCells_ = cells;
+    spriteCellSize_ = cellSize;
+    spriteBaking_ = true;
+
+    glapi.BindFramebuffer(GL_FRAMEBUFFER, spriteFbo_);
+    glViewport(0, 0, width, cellSize);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    return true;
+}
+
+void GLRenderer::setSpriteBakeCell(int index, const Mat4& projection)
+{
+    if (!spriteBaking_ || index < 0 || index >= spriteCells_) return;
+    glViewport(index * spriteCellSize_, 0, spriteCellSize_, spriteCellSize_);
+    viewProj_ = projection;
+}
+
+TextureHandle GLRenderer::endSpriteBake()
+{
+    if (!spriteBaking_) return kInvalidTexture;
+    spriteBaking_ = false;
+    glapi.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width_, height_);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    viewProj_ = view_ * projection_;
+
+    const unsigned int color = spriteColor_;
+    spriteColor_ = 0;
+    glapi.DeleteFramebuffers(1, &spriteFbo_);
+    spriteFbo_ = 0;
+    if (spriteDepth_) glDeleteTextures(1, &spriteDepth_);
+    spriteDepth_ = 0;
+
+    if (!color) return kInvalidTexture;
+    textures_.push_back(color);
+    return static_cast<TextureHandle>(textures_.size());
 }
 
 void GLRenderer::beginUI(int width, int height)

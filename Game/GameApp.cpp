@@ -158,6 +158,7 @@ bool GameApp::init(Platform& platform, Renderer& renderer)
     renderer_ = &renderer;
 
     loadSettings();
+    renderer_->setSunEnabled(sunShadows_);
 
     std::string error;
     if (!ui_.init(renderer, error)) {
@@ -182,6 +183,10 @@ bool GameApp::init(Platform& platform, Renderer& renderer)
 
     if (!content_.characters().empty()) {
         selectedCharacterId_ = content_.characters().front().id;
+        enabledRivalIds_.clear();
+        for (const CharacterDef& character : content_.characters()) {
+            enabledRivalIds_.push_back(character.id);
+        }
     }
     participants_ = std::min(8, availableRacers());
     if (participants_ < 2) participants_ = 2;
@@ -204,6 +209,9 @@ bool GameApp::init(Platform& platform, Renderer& renderer)
     if (!skidMarks_.init(*renderer_, error)) {
         log::error(error);
     }
+    if (!buildPseudoSprites(error)) {
+        log::warn("pseudo-3D sprites: " + error);
+    }
 
     platform.setWindowTitle(content_.brand().displayName + " - " + content_.brand().subtitle);
     log::info("engine ready (" + std::string(platformKindName(platform.kind())) + ")");
@@ -221,12 +229,47 @@ void GameApp::shutdown()
     projectileMesh_ = kInvalidMesh;
     particles_.shutdown(*renderer_);
     skidMarks_.shutdown(*renderer_);
+    if (itemSprite_ != kInvalidTexture) renderer_->destroyTexture(itemSprite_);
+    if (projectileSprite_ != kInvalidTexture) renderer_->destroyTexture(projectileSprite_);
+    itemSprite_ = projectileSprite_ = kInvalidTexture;
     ui_.shutdown(*renderer_);
 }
 
 int GameApp::availableRacers() const
 {
-    return std::min(8, static_cast<int>(content_.characters().size()));
+    // The field is the player plus the chosen rivals, capped at eight karts.
+    // At least two karts keep the race meaningful when the roster is tiny.
+    return std::max(2, std::min(8, enabledRivalCount() + 1));
+}
+
+int GameApp::enabledRivalCount() const
+{
+    int count = 0;
+    for (const std::string& id : enabledRivalIds_) {
+        if (id == selectedCharacterId_) continue;
+        if (content_.findCharacter(id)) ++count;
+    }
+    return count;
+}
+
+bool GameApp::isRivalEnabled(const std::string& id) const
+{
+    return std::find(enabledRivalIds_.begin(), enabledRivalIds_.end(), id) !=
+           enabledRivalIds_.end();
+}
+
+void GameApp::toggleRival(const std::string& id)
+{
+    if (id == selectedCharacterId_) return;
+    const bool enabled = isRivalEnabled(id);
+    if (enabled) {
+        // Keep one rival available: a race needs at least one opponent.
+        if (enabledRivalCount() <= 1) return;
+        enabledRivalIds_.erase(std::find(enabledRivalIds_.begin(), enabledRivalIds_.end(), id));
+    } else {
+        enabledRivalIds_.push_back(id);
+    }
+    participants_ = std::max(1, std::min(availableRacers(), participants_));
 }
 
 const CharacterDef* GameApp::selectedCharacter() const
@@ -262,6 +305,10 @@ void GameApp::update(f32 dt)
 
     const InputState& input = platform_->input();
     if (input.toggleDebugPressed) showOverlay_ = !showOverlay_;
+    if (input.togglePseudo3DPressed) {
+        pseudo3D_ = !pseudo3D_;
+        saveSettings();
+    }
     if (input.quitRequested) quit_ = true;
 
     // Free-running clock for menu and replay animation. Clamped so a hitch
@@ -353,7 +400,33 @@ void GameApp::updateCharacterSelect()
         return;
     }
 
-    const int rows = 5;
+    auto rivalCandidates = [&]() {
+        std::vector<size_t> indices;
+        for (size_t i = 0; i < content_.characters().size(); ++i) {
+            if (content_.characters()[i].id != selectedCharacterId_) indices.push_back(i);
+        }
+        return indices;
+    };
+
+    // Roster editor: up/down picks a rival, confirm toggles it, back closes.
+    if (rivalSelectActive_) {
+        const std::vector<size_t> candidates = rivalCandidates();
+        if (candidates.empty()) {
+            rivalSelectActive_ = false;
+        } else {
+            const int candidateCount = static_cast<int>(candidates.size());
+            rivalCursor_ = std::max(0, std::min(candidateCount - 1, rivalCursor_));
+            if (input.upPressed) rivalCursor_ = (rivalCursor_ + candidateCount - 1) % candidateCount;
+            if (input.downPressed) rivalCursor_ = (rivalCursor_ + 1) % candidateCount;
+            if (input.confirmPressed) {
+                toggleRival(content_.characters()[candidates[static_cast<size_t>(rivalCursor_)]].id);
+            }
+            if (input.backPressed) rivalSelectActive_ = false;
+            return;
+        }
+    }
+
+    const int rows = 6;
     if (input.upPressed) setupRow_ = (setupRow_ + rows - 1) % rows;
     if (input.downPressed) setupRow_ = (setupRow_ + 1) % rows;
 
@@ -363,6 +436,15 @@ void GameApp::updateCharacterSelect()
         case 0:
             charIndex_ = (charIndex_ + direction + count) % count;
             selectedCharacterId_ = content_.characters()[static_cast<size_t>(charIndex_)].id;
+            // The new player may have been the only enabled rival; restore the
+            // rest of the roster so the race still has opponents.
+            if (enabledRivalCount() == 0) {
+                enabledRivalIds_.clear();
+                for (const CharacterDef& other : content_.characters()) {
+                    if (other.id != selectedCharacterId_) enabledRivalIds_.push_back(other.id);
+                }
+            }
+            participants_ = std::max(1, std::min(availableRacers(), participants_));
             break;
         case 1:
             difficultyIndex_ = std::max(0, std::min(2, difficultyIndex_ + direction));
@@ -382,7 +464,12 @@ void GameApp::updateCharacterSelect()
 
     if (input.confirmPressed) {
         selectedCharacterId_ = content_.characters()[static_cast<size_t>(charIndex_)].id;
-        startRace();
+        if (setupRow_ == 4) {
+            rivalSelectActive_ = true;
+            rivalCursor_ = 0;
+        } else {
+            startRace();
+        }
     }
     if (input.backPressed) state_ = State::MainMenu;
 }
@@ -390,7 +477,7 @@ void GameApp::updateCharacterSelect()
 void GameApp::updateSettings()
 {
     const InputState& input = platform_->input();
-    const int itemCount = 11;
+    const int itemCount = 13;
     if (input.upPressed) settingsIndex_ = (settingsIndex_ + itemCount - 1) % itemCount;
     if (input.downPressed) settingsIndex_ = (settingsIndex_ + 1) % itemCount;
 
@@ -447,7 +534,20 @@ void GameApp::updateSettings()
             changed = true;
         }
         break;
-    case 8: {
+    case 8:
+        if (input.leftPressed || input.rightPressed || input.confirmPressed) {
+            sunShadows_ = !sunShadows_;
+            renderer_->setSunEnabled(sunShadows_);
+            changed = true;
+        }
+        break;
+    case 9:
+        if (input.leftPressed || input.rightPressed || input.confirmPressed) {
+            pseudo3D_ = !pseudo3D_;
+            changed = true;
+        }
+        break;
+    case 10: {
 #if defined(OK_3DS) || defined(OK_VITA)
         // The 3DS/Vita display is fixed at its native resolution.
         break;
@@ -465,7 +565,7 @@ void GameApp::updateSettings()
         break;
 #endif
     }
-    case 9:
+    case 11:
 #if defined(OK_3DS) || defined(OK_VITA)
         break;
 #else
@@ -516,6 +616,7 @@ bool GameApp::startRace()
     if (const CharacterDef* character = selectedCharacter()) {
         config.playerCharacterId = character->id;
     }
+    config.rivalCharacterIds = enabledRivalIds_;
 
     std::string error;
     if (!race_->setup(content_, track, config, error)) {
@@ -530,6 +631,29 @@ bool GameApp::startRace()
         log::error(error);
         race_.reset();
         return false;
+    }
+
+    // Bake the top-down Mode 7 map once per track. The margin keeps the verge
+    // and nearby props in frame without baking the whole distant skyline.
+    if (renderer_->supportsPseudo3D() && !race_->track().samples().empty()) {
+        f32 minX = race_->track().samples().front().position.x;
+        f32 maxX = minX;
+        f32 minZ = race_->track().samples().front().position.z;
+        f32 maxZ = minZ;
+        for (const TrackSample& sample : race_->track().samples()) {
+            minX = minf(minX, sample.position.x);
+            maxX = maxf(maxX, sample.position.x);
+            minZ = minf(minZ, sample.position.z);
+            maxZ = maxf(maxZ, sample.position.z);
+        }
+        constexpr f32 kMargin = 45.0f;
+        pseudoTrackMin_ = Vec3(minX - kMargin, 0.0f, minZ - kMargin);
+        const Vec3 boundsSize(maxX - minX + kMargin * 2.0f, 0.0f,
+                              maxZ - minZ + kMargin * 2.0f);
+        pseudoTrackSize_ = maxf(boundsSize.x, boundsSize.z);
+        if (!renderer_->bakeTrackMap(trackVisual_.mesh, pseudoTrackMin_, boundsSize, 1024)) {
+            log::warn("pseudo-3D: track map bake failed");
+        }
     }
 
     const std::vector<Racer>& racers = race_->racers();
@@ -559,6 +683,13 @@ bool GameApp::startRace()
             character->setEmotion(racer.character->defaultEmotion);
         }
         characterVisuals_[i] = std::move(character);
+    }
+
+    // Pseudo-3D billboards use a tiny atlas baked once from each kart mesh.
+    if (renderer_->supportsPseudo3D()) {
+        for (std::unique_ptr<KartVisual>& kart : kartVisuals_) {
+            if (kart) kart->bakeSpriteAtlas(*renderer_);
+        }
     }
 
     paused_ = false;
@@ -710,7 +841,9 @@ void GameApp::updateRace(f32 dt)
                 state_ = State::MainMenu;
             }
         }
-        if (input.backPressed) paused_ = false;
+        // Escape is bound to both Pause and Back, so ignore the back edge on
+        // the same frame as a pause press or the menu closes immediately.
+        if (input.backPressed && !input.pausePressed) paused_ = false;
         updateCamera(0.0f, false);
         return;
     }
@@ -1444,6 +1577,8 @@ void GameApp::loadSettings()
     if (!Json::parse(text, json, error)) return;
     if (!json.isObject()) return;
     showOverlay_ = json.getBool("overlay", showOverlay_);
+    sunShadows_ = json.getBool("sunShadows", sunShadows_);
+    pseudo3D_ = json.getBool("pseudo3D", pseudo3D_);
     masterVolume_ = clampf(json.getNumber("masterVolume", masterVolume_), 0.0f, 1.0f);
     musicVolume_ = clampf(json.getNumber("musicVolume", musicVolume_), 0.0f, 1.0f);
     sfxVolume_ = clampf(json.getNumber("sfxVolume", sfxVolume_), 0.0f, 1.0f);
@@ -1479,11 +1614,13 @@ void GameApp::saveSettings()
 {
     char buffer[2048];
     const int n = std::snprintf(buffer, sizeof(buffer),
-                  "{\"overlay\":%s,\"cameraDistance\":%.2f,\"laps\":%d,\"resolutionIndex\":%d,"
-                  "\"inputPreset\":%d,\"fullscreen\":%s,\"masterVolume\":%.2f,"
-                  "\"musicVolume\":%.2f,\"sfxVolume\":%.2f,\"engineVolume\":%.2f}",
-                  showOverlay_ ? "true" : "false", static_cast<double>(cameraDistance_), lapSetting_,
-                  resolutionIndex_,
+                  "{\"overlay\":%s,\"sunShadows\":%s,\"pseudo3D\":%s,\"cameraDistance\":%.2f,\"laps\":%d,"
+                  "\"resolutionIndex\":%d,\"inputPreset\":%d,\"fullscreen\":%s,"
+                  "\"masterVolume\":%.2f,\"musicVolume\":%.2f,\"sfxVolume\":%.2f,"
+                  "\"engineVolume\":%.2f}",
+                  showOverlay_ ? "true" : "false", sunShadows_ ? "true" : "false",
+                  pseudo3D_ ? "true" : "false",
+                  static_cast<double>(cameraDistance_), lapSetting_, resolutionIndex_,
                   platform_ && platform_->inputPreset() == InputPreset::Triggers ? 1 : 0,
                   platform_ && platform_->isFullscreen() ? "true" : "false",
                   static_cast<double>(masterVolume_), static_cast<double>(musicVolume_),
@@ -1860,26 +1997,36 @@ void GameApp::renderCharacterSelect()
         ui_.text(x + 36.0f * s, y + 190.0f * s, 1.3f * s, kDim, character.description);
     }
 
-    const char* rowLabels[5] = {"CHARACTER", "DIFFICULTY", "TRACK", "OPPONENTS", "START RACE"};
-    const std::string rowValues[5] = {
+    const int enabledRivals = enabledRivalCount();
+    const int rivalCandidates = std::max(0, count - 1);
+    std::string rivalSummary = "ALL";
+    if (rivalCandidates > 0 && enabledRivals == 0) {
+        rivalSummary = "NONE";
+    } else if (enabledRivals < rivalCandidates) {
+        rivalSummary = std::to_string(enabledRivals) + " SELECTED";
+    }
+    const char* rowLabels[6] = {"CHARACTER", "DIFFICULTY", "TRACK",
+                                "OPPONENTS", "ENEMIES", "START RACE"};
+    const std::string rowValues[6] = {
         character.displayName,
         difficultyName(difficultyIndex_),
         track.displayName + "  (" + std::to_string(lapSetting_) + " LAPS)",
         std::to_string(participants_),
+        rivalSummary,
         ""};
     const f32 rowsX = x + 470.0f * s;
-    for (int i = 0; i < 5; ++i) {
-        const f32 rowY = y + 46.0f * s + static_cast<f32>(i) * 56.0f * s;
+    for (int i = 0; i < 6; ++i) {
+        const f32 rowY = y + 46.0f * s + static_cast<f32>(i) * 46.0f * s;
         const bool selected = (i == setupRow_);
         if (selected) {
             const f32 pulse = 0.5f + 0.5f * std::sin(uiTime_ * 3.6f);
-            ui_.rect(rowsX - 14.0f * s, rowY - 8.0f * s, 350.0f * s, 44.0f * s,
+            ui_.rect(rowsX - 14.0f * s, rowY - 8.0f * s, 350.0f * s, 40.0f * s,
                      Color(0.16f + 0.05f * pulse, 0.28f + 0.05f * pulse,
                            0.44f + 0.04f * pulse, 0.95f));
-            ui_.rect(rowsX - 14.0f * s, rowY - 8.0f * s, 4.0f * s, 44.0f * s, kAccent);
+            ui_.rect(rowsX - 14.0f * s, rowY - 8.0f * s, 4.0f * s, 40.0f * s, kAccent);
         }
         ui_.text(rowsX, rowY, 1.3f * s, selected ? kWhite : kDim, rowLabels[i]);
-        if (i < 4) {
+        if (i < 5) {
             ui_.text(rowsX + 120.0f * s, rowY, 1.5f * s, selected ? kAccent : kWhite,
                      "< " + rowValues[i] + " >");
         }
@@ -1895,8 +2042,49 @@ void GameApp::renderCharacterSelect()
 
     ui_.textCentered(w * 0.5f, h * 0.80f, 1.4f * s, kDim,
                      std::string("UP / DOWN  -  ROW      LEFT / RIGHT  -  CHANGE      ") +
-                         glyphHint(InputGlyph::Confirm) + "  -  START RACE      " +
+                         glyphHint(InputGlyph::Confirm) + "  -  START RACE / EDIT ENEMIES      " +
                          glyphHint(InputGlyph::Cancel) + "  -  BACK");
+
+    if (rivalSelectActive_) {
+        ui_.rect(0, 0, w, h, Color(0.02f, 0.03f, 0.05f, 0.62f));
+        const f32 rosterW = 560.0f * s;
+        const f32 rosterH = 470.0f * s;
+        const f32 rosterX = (w - rosterW) * 0.5f;
+        const f32 rosterY = (h - rosterH) * 0.5f;
+        drawPanel(rosterX, rosterY, rosterW, rosterH, kPanel, kPanelBorder);
+        ui_.textCentered(w * 0.5f, rosterY + 24.0f * s, 2.4f * s, kWhite, "SELECT ENEMIES");
+        ui_.textCentered(w * 0.5f, rosterY + 60.0f * s, 1.1f * s, kDim,
+                         "RIVALS THAT CAN APPEAR IN THIS RACE");
+
+        std::vector<size_t> candidates;
+        for (size_t i = 0; i < content_.characters().size(); ++i) {
+            if (content_.characters()[i].id != selectedCharacterId_) candidates.push_back(i);
+        }
+        const int visibleRows = 7;
+        const int candidateCount = static_cast<int>(candidates.size());
+        int first = 0;
+        if (candidateCount > visibleRows) {
+            first = std::max(0, std::min(candidateCount - visibleRows, rivalCursor_ - visibleRows / 2));
+        }
+        for (int row = 0; row < visibleRows && first + row < candidateCount; ++row) {
+            const int index = first + row;
+            const CharacterDef& rival = content_.characters()[candidates[static_cast<size_t>(index)]];
+            const f32 rowY = rosterY + 100.0f * s + static_cast<f32>(row) * 42.0f * s;
+            const bool selected = index == rivalCursor_;
+            if (selected) {
+                ui_.rect(rosterX + 30.0f * s, rowY - 6.0f * s, rosterW - 60.0f * s, 34.0f * s,
+                         Color(0.16f, 0.28f, 0.44f, 0.95f));
+            }
+            ui_.rect(rosterX + 44.0f * s, rowY - 1.0f * s, 22.0f * s, 22.0f * s,
+                     Color(rival.color.r, rival.color.g, rival.color.b, 1.0f));
+            ui_.text(rosterX + 80.0f * s, rowY, 1.4f * s, selected ? kWhite : kDim,
+                     isRivalEnabled(rival.id) ? "[X] " + rival.displayName
+                                              : "[ ] " + rival.displayName);
+        }
+        ui_.textCentered(w * 0.5f, rosterY + rosterH - 26.0f * s, 1.2f * s, kDim,
+                         std::string("UP / DOWN  -  PICK      ") + glyphHint(InputGlyph::Confirm) +
+                             "  -  TOGGLE      " + glyphHint(InputGlyph::Cancel) + "  -  DONE");
+    }
     if (showOverlay_) renderOverlay();
 }
 
@@ -1909,12 +2097,12 @@ void GameApp::renderSettings()
     ui_.textCentered(w * 0.5f, 40.0f * s, 3.0f * s, kWhite, "SETTINGS");
 
     const f32 panelW = 620.0f * s;
-    const f32 panelH = 566.0f * s;
+    const f32 panelH = 620.0f * s;
     const f32 x = (w - panelW) * 0.5f;
     const f32 y = h * 0.11f;
     drawPanel(x, y, panelW, panelH, kPanel, kPanelBorder);
 
-    char buffer[11][96];
+    char buffer[13][96];
 #if !defined(OK_3DS) && !defined(OK_VITA)
     static const int kRes[][2] = {{1280,720},{1600,900},{1920,1080},{2560,1440}};
 #endif
@@ -1931,16 +2119,19 @@ void GameApp::renderSettings()
     std::snprintf(buffer[6], sizeof(buffer[6]), "LAPS: %d", lapSetting_);
     std::snprintf(buffer[7], sizeof(buffer[7]), "CONTROLLER LAYOUT: %s",
                   inputPresetName(platform_->inputPreset()));
+    std::snprintf(buffer[8], sizeof(buffer[8]), "SUN & SHADOWS: %s", sunShadows_ ? "ON" : "OFF");
+    std::snprintf(buffer[9], sizeof(buffer[9]), "PSEUDO-3D / POTATO MODE: %s",
+                  pseudo3D_ ? "ON" : "OFF");
 #if defined(OK_3DS) || defined(OK_VITA)
-    std::snprintf(buffer[8], sizeof(buffer[8]), "RESOLUTION: NATIVE");
-    std::snprintf(buffer[9], sizeof(buffer[9]), "FULLSCREEN: N/A");
+    std::snprintf(buffer[10], sizeof(buffer[10]), "RESOLUTION: NATIVE");
+    std::snprintf(buffer[11], sizeof(buffer[11]), "FULLSCREEN: N/A");
 #else
-    std::snprintf(buffer[8], sizeof(buffer[8]), "RESOLUTION: %dx%d", kRes[resolutionIndex_][0], kRes[resolutionIndex_][1]);
-    std::snprintf(buffer[9], sizeof(buffer[9]), "FULLSCREEN: %s", platform_->isFullscreen() ? "ON" : "OFF");
+    std::snprintf(buffer[10], sizeof(buffer[10]), "RESOLUTION: %dx%d", kRes[resolutionIndex_][0], kRes[resolutionIndex_][1]);
+    std::snprintf(buffer[11], sizeof(buffer[11]), "FULLSCREEN: %s", platform_->isFullscreen() ? "ON" : "OFF");
 #endif
-    std::snprintf(buffer[10], sizeof(buffer[10]), "BACK");
+    std::snprintf(buffer[12], sizeof(buffer[12]), "BACK");
 
-    for (int i = 0; i < 11; ++i) {
+    for (int i = 0; i < 13; ++i) {
         const f32 rowY = y + 26.0f * s + static_cast<f32>(i) * 47.0f * s;
         const bool selected = i == settingsIndex_;
         if (selected) {
@@ -1973,6 +2164,50 @@ void GameApp::renderRace()
     renderer_->beginFrame(Color(0.45f, 0.68f, 0.92f));
 
     if (race_) {
+        const std::vector<Racer>& racers = race_->racers();
+        gatherRenderBodies();
+
+        bool pseudoRendered = false;
+        if (pseudo3D_ && renderer_->supportsPseudo3D()) {
+            Pseudo3DView view;
+            view.cameraPos = camera_.eye;
+            view.cameraYaw = cameraYaw_;
+            view.focal = 1.0f / std::tan(maxf(camera_.fovY, 0.1f) * 0.5f);
+            view.aspect = static_cast<f32>(renderer_->width()) /
+                          maxf(1.0f, static_cast<f32>(renderer_->height()));
+            // A level camera puts the horizon exactly at mid-screen; the floor
+            // shader and the billboard projection then agree on every pixel.
+            view.horizon = 0.5f;
+            view.trackMin = pseudoTrackMin_;
+            view.trackSize = maxf(pseudoTrackSize_, 1.0f);
+            view.skyTop = Color(0.22f, 0.40f, 0.72f);
+            view.skyBottom = Color(0.62f, 0.78f, 0.96f);
+            view.fogColor = Color(0.58f, 0.70f, 0.84f);
+            view.fogDistance = 170.0f;
+            view.scanlines = true;
+            if (renderer_->beginPseudo3D()) {
+                renderer_->drawPseudo3DFloor(view);
+                renderRacePseudo();
+                renderer_->endPseudo3D();
+                pseudoRendered = true;
+            }
+        }
+
+        if (!pseudoRendered) {
+        if (sunShadows_ && !renderBodies_.empty()) {
+            const size_t playerIndex = static_cast<size_t>(race_->playerIndex());
+            const Vec3 focus = renderBodies_[playerIndex].position;
+            if (renderer_->beginShadowPass(focus, 24.0f)) {
+                const f32 rangeSq = 34.0f * 34.0f;
+                for (size_t i = 0; i < kartVisuals_.size() && i < renderBodies_.size(); ++i) {
+                    if (!kartVisuals_[i]) continue;
+                    if (lengthSq(renderBodies_[i].position - focus) > rangeSq) continue;
+                    kartVisuals_[i]->render(*renderer_, renderBodies_[i]);
+                }
+                renderer_->endShadowPass();
+            }
+        }
+
         Material trackMaterial;
         trackMaterial.tint = Color(1, 1, 1, 1);
         renderer_->drawMesh(trackVisual_.mesh, Mat4::identity(), trackMaterial);
@@ -1981,7 +2216,6 @@ void GameApp::renderRace()
         Material itemMaterial;
         itemMaterial.tint = Color(1, 1, 1, 1);
         const f32 time = race_->raceTime();
-        const std::vector<Racer>& racers = race_->racers();
         // Radius-aware frustum test (see sphereInView). The previous test
         // projected only the kart's ground point and kept it solely inside a
         // +/-1.05 NDC box, so a kart or character popped out the moment that
@@ -2019,25 +2253,10 @@ void GameApp::renderRace()
             renderer_->drawMesh(projectileMesh_, model, itemMaterial);
         }
 
-        for (size_t i = 0; i < racers.size() && i < kartVisuals_.size(); ++i) {
+        for (size_t i = 0; i < racers.size() && i < kartVisuals_.size() &&
+                           i < renderBodies_.size(); ++i) {
             if (!kartVisuals_[i]) continue;
-            KartBody body = racers[i].controller.body();
-            if (replayActive_ && i < replayBodies_.size()) {
-                // The recorded body carries drift, boost and lean too, so the
-                // replayed karts animate exactly as they did in the race.
-                body = replayBodies_[i];
-            } else if (race_) {
-                // Interpolate between the previous and current fixed sim steps so
-                // the kart glides instead of snapping on each 60 Hz tick.
-                const KartBody& prev = racers[i].controller.previousBody();
-                const f32 a = race_->renderAlpha();
-                body.position = prev.position + (body.position - prev.position) * a;
-                body.yaw = lerpAngle(prev.yaw, body.yaw, a);
-                body.wheelSpin = lerpf(prev.wheelSpin, body.wheelSpin, a);
-                body.steerVisual = lerpf(prev.steerVisual, body.steerVisual, a);
-                body.bodyLean = lerpf(prev.bodyLean, body.bodyLean, a);
-                body.bodyPitch = lerpf(prev.bodyPitch, body.bodyPitch, a);
-            }
+            const KartBody& body = renderBodies_[i];
             if (!inView(body.position, 2.0f)) continue;
             kartVisuals_[i]->render(*renderer_, body);
         }
@@ -2108,6 +2327,7 @@ void GameApp::renderRace()
         }
 
         particles_.render(*renderer_);
+        }
     }
 
     ui_.begin(*renderer_, renderer_->width(), renderer_->height());
@@ -2120,6 +2340,152 @@ void GameApp::renderRace()
     if (showOverlay_) renderOverlay();
     ui_.end(*renderer_);
     renderer_->endFrame();
+}
+
+void GameApp::gatherRenderBodies()
+{
+    if (!race_) return;
+    const std::vector<Racer>& racers = race_->racers();
+    renderBodies_.resize(racers.size());
+    for (size_t i = 0; i < racers.size(); ++i) {
+        KartBody body = racers[i].controller.body();
+        if (replayActive_ && i < replayBodies_.size()) {
+            // The recorded body carries drift, boost and lean too, so the
+            // replayed karts animate exactly as they did in the race.
+            body = replayBodies_[i];
+        } else {
+            // Interpolate between the previous and current fixed sim steps so
+            // the kart glides instead of snapping on each 60 Hz tick.
+            const KartBody& prev = racers[i].controller.previousBody();
+            const f32 a = race_->renderAlpha();
+            body.position = prev.position + (body.position - prev.position) * a;
+            body.yaw = lerpAngle(prev.yaw, body.yaw, a);
+            body.wheelSpin = lerpf(prev.wheelSpin, body.wheelSpin, a);
+            body.steerVisual = lerpf(prev.steerVisual, body.steerVisual, a);
+            body.bodyLean = lerpf(prev.bodyLean, body.bodyLean, a);
+            body.bodyPitch = lerpf(prev.bodyPitch, body.bodyPitch, a);
+        }
+        renderBodies_[i] = body;
+    }
+}
+
+void GameApp::renderRacePseudo()
+{
+    if (!race_ || renderBodies_.empty()) return;
+
+    const Vec3 camForward(std::sin(cameraYaw_), 0.0f, std::cos(cameraYaw_));
+    auto visible = [&](const Vec3& pos, f32 radius) {
+        const Vec3 delta = pos - camera_.eye;
+        if (dot(delta, camForward) < -radius) return false;
+        return lengthSq(delta) < 150.0f * 150.0f;
+    };
+
+    const f32 time = race_->raceTime();
+    const Color white(1, 1, 1, 1);
+    const Rect full{0.0f, 0.0f, 1.0f, 1.0f};
+
+    // Props stay simple pixel billboards. They are drawn before the karts so a
+    // nearer racer always wins the depth test.
+    if (itemSprite_ != kInvalidTexture) {
+        for (const ItemBoxState& box : race_->itemBoxes()) {
+            if (!box.active) continue;
+            Vec3 center = race_->track().pointAt(box.arc) +
+                          race_->track().rightAt(box.arc) * box.lateral;
+            center.y = 0.85f + std::sin(time * 2.4f + box.arc) * 0.12f;
+            if (!visible(center, 1.0f)) continue;
+            renderer_->drawBillboard(itemSprite_, center, 1.0f, 1.0f, Vec2(0.5f, 0.5f),
+                                     full, white, 0.0f, false);
+        }
+    }
+    if (projectileSprite_ != kInvalidTexture) {
+        for (const ProjectileState& projectile : race_->projectiles()) {
+            if (!visible(projectile.position, 0.5f)) continue;
+            renderer_->drawBillboard(projectileSprite_, projectile.position, 0.7f, 0.7f,
+                                     Vec2(0.5f, 0.5f), full, white, 0.0f, false);
+        }
+    }
+
+    // Back-to-front so the depth test and the painter's order agree.
+    charDistSq_.assign(renderBodies_.size(), 0.0f);
+    characterDrawOrder_.clear();
+    for (size_t i = 0; i < renderBodies_.size(); ++i) {
+        charDistSq_[i] = lengthSq(renderBodies_[i].position - camera_.eye);
+        characterDrawOrder_.push_back(i);
+    }
+    std::sort(characterDrawOrder_.begin(), characterDrawOrder_.end(),
+              [this](size_t a, size_t b) { return charDistSq_[a] > charDistSq_[b]; });
+
+    for (size_t index : characterDrawOrder_) {
+        if (index >= renderBodies_.size()) continue;
+        const KartBody& body = renderBodies_[index];
+        if (!visible(body.position, 2.0f)) continue;
+        if (index < kartVisuals_.size() && kartVisuals_[index]) {
+            kartVisuals_[index]->renderPseudo(*renderer_, body.position, body.yaw, camForward);
+        }
+        if (index < characterVisuals_.size() && characterVisuals_[index]) {
+            characterVisuals_[index]->update(body.position, body.yaw, camera_.eye);
+            characterVisuals_[index]->render(*renderer_);
+        }
+    }
+}
+
+bool GameApp::buildPseudoSprites(std::string& error)
+{
+    auto upload = [&](const std::vector<u8>& pixels, int size) -> TextureHandle {
+        return renderer_->createTexture(pixels.data(), size, size, TextureFilter::Nearest);
+    };
+
+    // 16x16 item box: pale border, warm face and a dark question mark block.
+    {
+        constexpr int kSize = 16;
+        std::vector<u8> pixels(kSize * kSize * 4, 0);
+        auto put = [&](int x, int y, const Color& c) {
+            const size_t o = (static_cast<size_t>(y) * kSize + static_cast<size_t>(x)) * 4;
+            pixels[o + 0] = static_cast<u8>(clampf(c.r, 0.0f, 1.0f) * 255.0f);
+            pixels[o + 1] = static_cast<u8>(clampf(c.g, 0.0f, 1.0f) * 255.0f);
+            pixels[o + 2] = static_cast<u8>(clampf(c.b, 0.0f, 1.0f) * 255.0f);
+            pixels[o + 3] = static_cast<u8>(clampf(c.a, 0.0f, 1.0f) * 255.0f);
+        };
+        for (int y = 0; y < kSize; ++y) {
+            for (int x = 0; x < kSize; ++x) {
+                const bool border = x == 0 || y == 0 || x == kSize - 1 || y == kSize - 1;
+                if (border) {
+                    put(x, y, Color(0.95f, 0.95f, 1.0f, 1.0f));
+                } else if ((x + y) % 7 == 0) {
+                    put(x, y, Color(0.72f, 0.42f, 0.08f, 1.0f));
+                } else {
+                    put(x, y, Color(1.0f, 0.74f, 0.18f, 1.0f));
+                }
+            }
+        }
+        itemSprite_ = upload(pixels, kSize);
+    }
+
+    // 8x8 projectile: a chunky orange ball with a hot core.
+    {
+        constexpr int kSize = 8;
+        std::vector<u8> pixels(kSize * kSize * 4, 0);
+        for (int y = 0; y < kSize; ++y) {
+            for (int x = 0; x < kSize; ++x) {
+                const int dx = x - 3;
+                const int dy = y - 3;
+                if (dx * dx + dy * dy > 12) continue;
+                const size_t o = (static_cast<size_t>(y) * kSize + static_cast<size_t>(x)) * 4;
+                const bool core = dx * dx + dy * dy < 4;
+                pixels[o + 0] = core ? 255 : 240;
+                pixels[o + 1] = core ? 220 : 120;
+                pixels[o + 2] = core ? 120 : 24;
+                pixels[o + 3] = 255;
+            }
+        }
+        projectileSprite_ = upload(pixels, kSize);
+    }
+
+    if (itemSprite_ == kInvalidTexture || projectileSprite_ == kInvalidTexture) {
+        error = "could not upload pseudo-3D prop sprites";
+        return false;
+    }
+    return true;
 }
 
 void GameApp::renderRaceHud()
@@ -2255,12 +2621,13 @@ void GameApp::renderMinimap()
     const f32 s = uiScale();
     const f32 w = static_cast<f32>(renderer_->width());
     const f32 h = static_cast<f32>(renderer_->height());
-    const f32 mapW = 260.0f * s;
-    const f32 mapH = 132.0f * s;
-    const f32 mapX = (w - mapW) * 0.5f;
-    const f32 mapY = h - mapH - 30.0f * s;
-    drawPanel(mapX, mapY, mapW, mapH, Color(0.04f, 0.06f, 0.1f, 0.72f),
-              Color(0.2f, 0.3f, 0.45f, 0.8f));
+    // Small translucent map pinned to the right edge under the lap readout.
+    // No panel border: it is a HUD hint, not another panel competing for space.
+    const f32 mapW = 176.0f * s;
+    const f32 mapH = 92.0f * s;
+    const f32 mapX = w - mapW - 10.0f * s;
+    const f32 mapY = 92.0f * s;
+    ui_.rect(mapX, mapY, mapW, mapH, Color(0.04f, 0.06f, 0.1f, 0.42f));
 
     f32 minX = 1e9f, maxX = -1e9f, minZ = 1e9f, maxZ = -1e9f;
     for (const TrackSample& sample : race_->track().samples()) {
@@ -2269,7 +2636,7 @@ void GameApp::renderMinimap()
         minZ = minf(minZ, sample.position.z);
         maxZ = maxf(maxZ, sample.position.z);
     }
-    const f32 pad = 10.0f * s;
+    const f32 pad = 6.0f * s;
     const f32 spanX = maxf(1.0f, maxX - minX);
     const f32 spanZ = maxf(1.0f, maxZ - minZ);
     const f32 scaleX = (mapW - pad * 2.0f) / spanX;
@@ -2285,8 +2652,8 @@ void GameApp::renderMinimap()
     const std::vector<TrackSample>& samples = race_->track().samples();
     for (size_t i = 0; i < samples.size(); i += 4) {
         const Vec2 point = mapPoint(samples[i].position);
-        ui_.rect(point.x - 1.0f * s, point.y - 1.0f * s, 2.0f * s, 2.0f * s,
-                 Color(0.55f, 0.6f, 0.7f, 0.8f));
+        ui_.rect(point.x - 0.8f * s, point.y - 0.8f * s, 1.6f * s, 1.6f * s,
+                 Color(0.55f, 0.6f, 0.7f, 0.55f));
     }
     const std::vector<Racer>& racers = race_->racers();
     for (size_t i = 0; i < racers.size(); ++i) {
@@ -2296,8 +2663,9 @@ void GameApp::renderMinimap()
         const bool isPlayer = racers[i].isPlayer;
         const Color color = isPlayer ? Color(1.0f, 1.0f, 1.0f)
                                      : racers[i].character->color;
-        const f32 size = (isPlayer ? 5.0f : 4.0f) * s;
-        ui_.rect(point.x - size * 0.5f, point.y - size * 0.5f, size, size, color);
+        const f32 size = (isPlayer ? 4.0f : 3.0f) * s;
+        ui_.rect(point.x - size * 0.5f, point.y - size * 0.5f, size, size,
+                 Color(color.r, color.g, color.b, isPlayer ? 1.0f : 0.9f));
     }
 }
 

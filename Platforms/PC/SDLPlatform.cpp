@@ -59,7 +59,7 @@ const KeyName kKeyNames[] = {
     {"RETURN", SDL_SCANCODE_RETURN}, {"TAB", SDL_SCANCODE_TAB},
     {"BACKSPACE", SDL_SCANCODE_BACKSPACE},
     {"F1", SDL_SCANCODE_F1},         {"F2", SDL_SCANCODE_F2},
-    {"F3", SDL_SCANCODE_F3},
+    {"F3", SDL_SCANCODE_F3},         {"F8", SDL_SCANCODE_F8},
 };
 
 // Analog tuning. Dead zones are applied with a rescale so a resting stick does
@@ -128,6 +128,7 @@ void SDLPlatform::setDefaultBindings()
     set(Action::Pause, {SDL_SCANCODE_ESCAPE});
     set(Action::Restart, {SDL_SCANCODE_R});
     set(Action::Debug, {SDL_SCANCODE_F1});
+    set(Action::Pseudo3D, {SDL_SCANCODE_F8});
     set(Action::Confirm, {SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE});
     set(Action::Back, {SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_ESCAPE});
     set(Action::MenuUp, {SDL_SCANCODE_W, SDL_SCANCODE_UP});
@@ -158,8 +159,9 @@ void SDLPlatform::loadBindings(const std::string& path)
         {"drift", Action::Drift},         {"item", Action::Item},
         {"look_behind", Action::LookBehind},
         {"pause", Action::Pause},         {"restart", Action::Restart},
-        {"debug", Action::Debug},         {"confirm", Action::Confirm},
-        {"back", Action::Back},           {"menu_up", Action::MenuUp},
+        {"debug", Action::Debug},         {"pseudo3d", Action::Pseudo3D},
+        {"confirm", Action::Confirm},     {"back", Action::Back},
+        {"menu_up", Action::MenuUp},
         {"menu_down", Action::MenuDown},  {"menu_left", Action::MenuLeft},
         {"menu_right", Action::MenuRight},
     };
@@ -211,8 +213,9 @@ void SDLPlatform::saveBindings()
         {"drift", Action::Drift},         {"item", Action::Item},
         {"look_behind", Action::LookBehind},
         {"pause", Action::Pause},         {"restart", Action::Restart},
-        {"debug", Action::Debug},         {"confirm", Action::Confirm},
-        {"back", Action::Back},           {"menu_up", Action::MenuUp},
+        {"debug", Action::Debug},         {"pseudo3d", Action::Pseudo3D},
+        {"confirm", Action::Confirm},     {"back", Action::Back},
+        {"menu_up", Action::MenuUp},
         {"menu_down", Action::MenuDown},  {"menu_left", Action::MenuLeft},
         {"menu_right", Action::MenuRight},
     };
@@ -633,6 +636,7 @@ void SDLPlatform::updateInput3DS()
     input_.leftPressed = pressed(Action::MenuLeft);
     input_.rightPressed = pressed(Action::MenuRight);
     input_.toggleDebugPressed = pressed(Action::Debug);
+    input_.togglePseudo3DPressed = false;
     input_.up = held_[static_cast<int>(Action::MenuUp)];
     input_.down = held_[static_cast<int>(Action::MenuDown)];
     input_.left = held_[static_cast<int>(Action::MenuLeft)];
@@ -738,6 +742,7 @@ void SDLPlatform::updateInput()
         keyDown(Action::Pause) || padButton(SDL_CONTROLLER_BUTTON_START);
     held_[static_cast<int>(Action::Restart)] = keyDown(Action::Restart);
     held_[static_cast<int>(Action::Debug)] = keyDown(Action::Debug);
+    held_[static_cast<int>(Action::Pseudo3D)] = keyDown(Action::Pseudo3D);
     held_[static_cast<int>(Action::Confirm)] =
         keyDown(Action::Confirm) || padButton(SDL_CONTROLLER_BUTTON_A);
     held_[static_cast<int>(Action::Back)] =
@@ -812,6 +817,7 @@ void SDLPlatform::updateInput()
     input_.leftPressed = pressed(Action::MenuLeft) || (stickLeftNow && !stickLeft_);
     input_.rightPressed = pressed(Action::MenuRight) || (stickRightNow && !stickRight_);
     input_.toggleDebugPressed = pressed(Action::Debug);
+    input_.togglePseudo3DPressed = pressed(Action::Pseudo3D);
 
     input_.up = held_[static_cast<int>(Action::MenuUp)];
     input_.down = held_[static_cast<int>(Action::MenuDown)];

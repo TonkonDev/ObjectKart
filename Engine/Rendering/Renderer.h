@@ -51,6 +51,23 @@ struct RenderStats {
     int visibleObjects = 0;
 };
 
+// Joke "potato mode" view: a low-res Mode 7 floor plus upright billboards.
+// The world is still simulated in 3D; only presentation changes.
+struct Pseudo3DView {
+    Vec3 cameraPos;
+    f32 cameraYaw = 0.0f;
+    f32 focal = 1.0f;        // 1 / tan(fovY / 2)
+    f32 aspect = 1.7778f;
+    f32 horizon = 0.44f;     // screen space, 0 bottom .. 1 top
+    Vec3 trackMin;
+    f32 trackSize = 100.0f;
+    Color skyTop;
+    Color skyBottom;
+    Color fogColor;
+    f32 fogDistance = 190.0f;
+    bool scanlines = true;
+};
+
 // High level rendering contract. Gameplay never sees OpenGL or Citro3D.
 class Renderer {
 public:
@@ -70,6 +87,13 @@ public:
     virtual void beginFrame(const Color& clearColor) = 0;
     virtual void setCamera(const Mat4& view, const Mat4& projection, const Vec3& eye) = 0;
 
+    // Standing sunlight and cheap dynamic shadows. Backends without support
+    // keep the defaults: the sun is baked into their existing lighting model
+    // and beginShadowPass reports that no shadow map was built.
+    virtual void setSunEnabled(bool /*enabled*/) {}
+    virtual bool beginShadowPass(const Vec3& /*focus*/, f32 /*radius*/) { return false; }
+    virtual void endShadowPass() {}
+
     virtual void drawMesh(MeshHandle mesh, const Mat4& model, const Material& material) = 0;
 
     // Upright, camera-facing quad anchored at `position`. `pivot` (0..1,
@@ -87,6 +111,26 @@ public:
                                bool /*additive*/ = false)
     {
     }
+
+    // Optional experimental pseudo-3D presentation. Backends without support
+    // return false from the begin calls and the game keeps the normal path.
+    virtual bool supportsPseudo3D() const { return false; }
+    virtual bool beginPseudo3D() { return false; }
+    virtual void drawPseudo3DFloor(const Pseudo3DView& /*view*/) {}
+    virtual void endPseudo3D() {}
+    // Renders the static track once from above into an internal texture used by
+    // the Mode 7 floor. Returns false when this backend cannot bake.
+    virtual bool bakeTrackMap(MeshHandle /*trackMesh*/, const Vec3& /*boundsMin*/,
+                              const Vec3& /*boundsSize*/, int /*resolution*/)
+    {
+        return false;
+    }
+
+    // Optional sprite baker: a model can render itself into 8 yaw angles in one
+    // atlas for pseudo-3D billboards. Returns kInvalidTexture when unsupported.
+    virtual bool beginSpriteBake(int /*cells*/, int /*cellSize*/) { return false; }
+    virtual void setSpriteBakeCell(int /*index*/, const Mat4& /*projection*/) {}
+    virtual TextureHandle endSpriteBake() { return kInvalidTexture; }
 
     virtual void beginUI(int width, int height) = 0;
     virtual void drawUIQuad(TextureHandle texture, const Rect& dest,
