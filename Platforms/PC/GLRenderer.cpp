@@ -198,8 +198,13 @@ void main()
         color = mix(uSkyBottom, uSkyTop, t);
     } else {
         float below = max(uHorizon - screenY, 0.0001);
-        float distance = (uCamPos.y * uFocal) / below;
-        float lateral = (vUV.x - 0.5) * 2.0 * distance * uAspect / uFocal;
+        // Match the level perspective camera used for the billboards: NDC y is
+        // [0.5 - screenY] * 2, so the ground distance is half of camY*focal.
+        float distance = (0.5 * uCamPos.y * uFocal) / below;
+        // The camera looks along +Z, which puts its right-hand axis at -X.
+        // Sampling the road with the opposite lateral sign mirrored the floor
+        // against the karts and characters drawn on top of it.
+        float lateral = (0.5 - vUV.x) * 2.0 * distance * uAspect / uFocal;
         float s = sin(uCamYaw);
         float c = cos(uCamYaw);
         vec2 world = uCamPos.xz + vec2(s, c) * distance + vec2(c, -s) * lateral;
@@ -390,8 +395,13 @@ void main()
         color = mix(uSkyBottom, uSkyTop, t);
     } else {
         float below = max(uHorizon - screenY, 0.0001);
-        float distance = (uCamPos.y * uFocal) / below;
-        float lateral = (vUV.x - 0.5) * 2.0 * distance * uAspect / uFocal;
+        // Match the level perspective camera used for the billboards: NDC y is
+        // [0.5 - screenY] * 2, so the ground distance is half of camY*focal.
+        float distance = (0.5 * uCamPos.y * uFocal) / below;
+        // The camera looks along +Z, which puts its right-hand axis at -X.
+        // Sampling the road with the opposite lateral sign mirrored the floor
+        // against the karts and characters drawn on top of it.
+        float lateral = (0.5 - vUV.x) * 2.0 * distance * uAspect / uFocal;
         float s = sin(uCamYaw);
         float c = cos(uCamYaw);
         vec2 world = uCamPos.xz + vec2(s, c) * distance + vec2(c, -s) * lateral;

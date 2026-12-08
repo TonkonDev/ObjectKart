@@ -2171,7 +2171,11 @@ void GameApp::renderRace()
         if (pseudo3D_ && renderer_->supportsPseudo3D()) {
             Pseudo3DView view;
             view.cameraPos = camera_.eye;
-            view.cameraYaw = cameraYaw_;
+            // Use the camera's actual horizontal facing, not the unblended
+            // follow yaw. This keeps the Mode 7 floor and the billboards in
+            // sync when the player looks behind (the chase eye moves to the
+            // opposite side of the kart).
+            view.cameraYaw = std::atan2(camera_.forward.x, camera_.forward.z);
             view.focal = 1.0f / std::tan(maxf(camera_.fovY, 0.1f) * 0.5f);
             view.aspect = static_cast<f32>(renderer_->width()) /
                           maxf(1.0f, static_cast<f32>(renderer_->height()));
@@ -2373,7 +2377,10 @@ void GameApp::renderRacePseudo()
 {
     if (!race_ || renderBodies_.empty()) return;
 
-    const Vec3 camForward(std::sin(cameraYaw_), 0.0f, std::cos(cameraYaw_));
+    // Match the yaw the pseudo floor and billboard camera were built with, so
+    // sprite facing and culling follow the camera during look-behind too.
+    const f32 pseudoYaw = std::atan2(camera_.forward.x, camera_.forward.z);
+    const Vec3 camForward(std::sin(pseudoYaw), 0.0f, std::cos(pseudoYaw));
     auto visible = [&](const Vec3& pos, f32 radius) {
         const Vec3 delta = pos - camera_.eye;
         if (dot(delta, camForward) < -radius) return false;

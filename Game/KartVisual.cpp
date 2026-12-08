@@ -144,7 +144,11 @@ void KartVisual::renderPseudo(Renderer& renderer, const Vec3& position, f32 kart
     // Pick the baked view whose yaw is closest to the heading the chase camera
     // sees. The billboard itself stays upright and camera-facing.
     const f32 viewYaw = std::atan2(cameraForward.x, cameraForward.z);
-    const f32 relative = wrapPi(kartYaw - viewYaw);
+    // The bake renders with the implicit camera looking down -Z, while the
+    // pseudo chase camera looks down +Z for a matching yaw. Half a turn keeps
+    // the visible side of the kart (and its steering pose) aligned with the
+    // other karts and the road instead of showing the opposite end.
+    const f32 relative = wrapPi(kartYaw - viewYaw + PI);
     const f32 step = 6.2831853f / static_cast<f32>(spriteCells_);
     int cell = static_cast<int>(std::floor((relative + step * 0.5f) / step));
     cell = ((cell % spriteCells_) + spriteCells_) % spriteCells_;

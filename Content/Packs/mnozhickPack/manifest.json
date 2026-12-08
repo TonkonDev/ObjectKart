@@ -1,0 +1,17 @@
+{
+  "characters": [
+    "Characters/mnozhik/mnozhik.json",
+    "Characters/kubich/kubich.json"
+  ],
+  "dependencies": [],
+  "game_version": "0.1.0",
+  "id": "pack",
+  "items": [],
+  "karts": [],
+  "name": "Mnozhik",
+  "schema": 1,
+  "tracks": [],
+  "version": "0.1.0",
+  "sounds": "Sounds",
+  "music": "Music"
+}
