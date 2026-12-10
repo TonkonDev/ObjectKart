@@ -32,6 +32,7 @@ endif()
 add_library(sdkcore STATIC
     src/core/Character.cpp
     src/core/Project.cpp
+    src/core/Kart.cpp
     src/core/ImportPlan.cpp
     src/core/EnginePack.cpp
     src/core/EngineImport.cpp

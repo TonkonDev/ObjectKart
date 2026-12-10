@@ -72,6 +72,15 @@ typedef std::ptrdiff_t GLintptr;
 #ifndef GL_RGBA8
 #define GL_RGBA8 0x8058
 #endif
+#ifndef GL_UNSIGNED_SHORT_5_6_5
+#define GL_UNSIGNED_SHORT_5_6_5 0x8363
+#endif
+#ifndef GL_UNSIGNED_SHORT_4_4_4_4
+#define GL_UNSIGNED_SHORT_4_4_4_4 0x8033
+#endif
+#ifndef GL_UNSIGNED_SHORT_5_5_5_1
+#define GL_UNSIGNED_SHORT_5_5_5_1 0x8034
+#endif
 #ifndef GL_LEQUAL
 #define GL_LEQUAL 0x0203
 #endif
@@ -146,6 +155,7 @@ using PGL_CheckFramebufferStatus = GLenum (APIENTRY*)(GLenum);
 using PGL_DrawBuffers = void (APIENTRY*)(GLsizei, const GLenum*);
 using PGL_ReadBuffer = void (APIENTRY*)(GLenum);
 using PGL_Uniform2f = void (APIENTRY*)(GLint, GLfloat, GLfloat);
+using PGL_CompressedTexImage2D = void (APIENTRY*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void*);
 
 struct GLApi {
     PGL_GenVertexArrays GenVertexArrays = nullptr;
@@ -186,6 +196,7 @@ struct GLApi {
     PGL_DrawBuffers DrawBuffers = nullptr;
     PGL_ReadBuffer ReadBuffer = nullptr;
     PGL_Uniform2f Uniform2f = nullptr;
+    PGL_CompressedTexImage2D CompressedTexImage2D = nullptr;
 
     bool loaded = false;
 };

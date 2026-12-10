@@ -166,6 +166,7 @@ struct KartPhysicsDef {
 struct KartDef {
     std::string id;
     std::string displayName;
+    std::string description;
     std::string packId;
     std::string sourcePath;
 

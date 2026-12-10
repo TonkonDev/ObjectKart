@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "mymod",
+  "name": "MYMOD",
+  "version": "0.1.0",
+  "game_version": "0.1.0",
+  "dependencies": [],
+  "characters": [
+    "Characters/racer/racer.json"
+  ],
+  "karts": [],
+  "tracks": [],
+  "items": []
+}

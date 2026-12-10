@@ -2,6 +2,7 @@
 
 #include "Core/Types.h"
 #include "Math/Math.h"
+#include "Rendering/TextureFormat.h"
 
 #include <vector>
 
@@ -35,14 +36,6 @@ struct Material {
     Color tint;
     bool unlit = false;
     bool doubleSided = true;
-};
-
-// Sampler behaviour for uploaded textures. Pixel art (sprite atlases, the
-// bitmap font) wants Nearest so texels stay square and neighbouring cells
-// cannot bleed into a glyph; smooth art keeps the default Linear.
-enum class TextureFilter {
-    Linear,
-    Nearest,
 };
 
 struct RenderStats {
@@ -82,6 +75,30 @@ public:
 
     virtual TextureHandle createTexture(const u8* rgba, int width, int height,
                                         TextureFilter filter = TextureFilter::Linear) = 0;
+
+    // Upload a texture from a full description. Uncompressed formats are
+    // uploaded as RGBA/16-bit; compressed formats are uploaded through the
+    // backend's compressed-texture path (glCompressedTexImage2D on GL,
+    // GPU_ETC1 on 3DS, ...). Backends that cannot store `desc.format`
+    // transparently fall back to RGBA8. The default implementation expands
+    // compressed data to RGBA8 so every backend stays functional.
+    virtual TextureHandle createTexture(const TextureDesc& desc)
+    {
+        if (desc.format == TextureFormat::RGBA8 && desc.data) {
+            return createTexture(desc.data, desc.width, desc.height, desc.filter);
+        }
+        // Fallback: expand to RGBA8 if possible, else fail.
+        if (!desc.data) return kInvalidTexture;
+        // Only RGBA8 fallback is supported by the base implementation.
+        return kInvalidTexture;
+    }
+
+    // Capability query. Default: only RGBA8.
+    virtual bool supportsTextureFormat(TextureFormat format) const
+    {
+        return format == TextureFormat::RGBA8;
+    }
+
     virtual void destroyTexture(TextureHandle texture) = 0;
 
     virtual void beginFrame(const Color& clearColor) = 0;

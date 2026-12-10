@@ -106,6 +106,25 @@ the result can be edited direction by direction. Export writes the edited frames
 back to the original pack path and atlas file name while keeping the character's
 id, kart, icon and description.
 
+## Kart editor
+
+Click **Kart Editor** in the toolbar. The window lists every `kart.json` under
+`Content/Packs` and can also open a file outside the content tree.
+
+* **New kart...** asks for a save location and writes a complete starter JSON.
+* **Save** writes the open file; **Save As...** writes a copy; **Reload** reads
+  the file again from disk.
+* Edit `id`, `display_name`, `description`, `visual_scale`, `model`,
+  `body_color`, `accent_color`, `character_mount`, collision extents and radius,
+  wheel positions and physics values. These are the same fields the engine reads.
+* The 3D preview shows a red body box, the full collision box, the four wheels,
+  the green seat point and the open character billboard on the seat. Drag to
+  orbit and use the mouse wheel to zoom. It also reports whether the `model` file
+  exists next to the kart JSON.
+
+The preview uses a box proxy for the body. The game still draws the exported
+`kart_model.obj`.
+
 ## Direction numbering
 
 Index 0 is **Front** and the numbering advances clockwise in 22.5-degree steps.

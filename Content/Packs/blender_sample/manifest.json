@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "blender_sample",
+  "name": "Blender Sample",
+  "version": "0.1.0",
+  "game_version": "0.1.0",
+  "dependencies": [],
+  "karts": [
+    "Karts/blender_sample/kart.json"
+  ],
+  "characters": [],
+  "tracks": [],
+  "items": []
+}

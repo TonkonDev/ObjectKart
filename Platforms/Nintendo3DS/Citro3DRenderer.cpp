@@ -412,6 +412,144 @@ TextureHandle Citro3DRenderer::createTexture(const u8* rgba, int width, int heig
     return static_cast<TextureHandle>(textures_.size());
 }
 
+bool Citro3DRenderer::supportsTextureFormat(TextureFormat format) const
+{
+    switch (format) {
+    case TextureFormat::RGBA8:
+    case TextureFormat::RGB565:
+    case TextureFormat::RGBA4444:
+    case TextureFormat::RGBA5551:
+    case TextureFormat::LA8:
+    case TextureFormat::L8:
+        return true;
+    default:
+        return false;
+    }
+}
+
+TextureHandle Citro3DRenderer::createTexture(const TextureDesc& desc)
+{
+    if (desc.width <= 0 || desc.height <= 0 || !programReady_) return kInvalidTexture;
+
+    if (desc.format == TextureFormat::RGBA8) {
+        if (desc.data) return createTexture(desc.data, desc.width, desc.height, desc.filter);
+        return kInvalidTexture;
+    }
+    if (!supportsTextureFormat(desc.format)) return kInvalidTexture;
+
+    // Obtain RGBA8 source (downscale if needed), converting to 16-bit storage.
+    const u8* rgba = desc.data;
+    int width = desc.width;
+    int height = desc.height;
+    std::vector<u8> downscaled;
+    if (rgba && (width > 1024 || height > 1024)) {
+        const f32 scale = minf(1024.0f / static_cast<f32>(width),
+                               1024.0f / static_cast<f32>(height));
+        const int sw = std::max(1, static_cast<int>(static_cast<f32>(width) * scale));
+        const int sh = std::max(1, static_cast<int>(static_cast<f32>(height) * scale));
+        downscaled.resize(static_cast<size_t>(sw * sh * 4));
+        for (int y = 0; y < sh; ++y) {
+            const int sy = y * height / sh;
+            for (int x = 0; x < sw; ++x) {
+                const int sx = x * width / sw;
+                const u8* s = rgba + (static_cast<size_t>(sy) * width + sx) * 4;
+                u8* d = downscaled.data() + (static_cast<size_t>(y) * sw + x) * 4;
+                d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3];
+            }
+        }
+        rgba = downscaled.data();
+        width = sw;
+        height = sh;
+    }
+
+    // Determine source pixel format: if desc.dataSize matches 16-bit, treat as
+    // already-packed 16-bit (little-endian); otherwise convert from RGBA8.
+    const bool srcIsRGBA8 = (!rgba) ? false : (desc.dataSize == 0 ? true :
+        (desc.dataSize == static_cast<size_t>(desc.width) * desc.height * 4));
+
+    const int potWidth = nextPowerOfTwo(width);
+    const int potHeight = nextPowerOfTwo(height);
+
+    std::vector<u16> tiled(static_cast<size_t>(potWidth * potHeight), 0);
+    auto convertPixel = [&](const u8* p) -> u16 {
+        switch (desc.format) {
+        case TextureFormat::RGB565:
+            return static_cast<u16>(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
+        case TextureFormat::RGBA4444:
+            return static_cast<u16>(((p[0] >> 4) << 12) | ((p[1] >> 4) << 8) | ((p[2] >> 4) << 4) | (p[3] >> 4));
+        case TextureFormat::RGBA5551:
+            return static_cast<u16>(((p[0] >> 3) << 11) | ((p[1] >> 3) << 6) | ((p[2] >> 3) << 1) | (p[3] >> 7));
+        case TextureFormat::LA8:
+            return static_cast<u16>((p[0] << 8) | p[3]);
+        case TextureFormat::L8:
+            return static_cast<u16>(p[0]);
+        default:
+            return 0;
+        }
+    };
+
+    // Build a linear (non-tiled) source buffer of u16.
+    std::vector<u16> linear(static_cast<size_t>(width * height), 0);
+    if (srcIsRGBA8 && rgba) {
+        for (int i = 0; i < width * height; ++i) {
+            linear[i] = convertPixel(rgba + static_cast<size_t>(i) * 4);
+        }
+    } else if (desc.data && desc.dataSize >= static_cast<size_t>(width) * height * 2) {
+        const u16* src16 = reinterpret_cast<const u16*>(desc.data);
+        for (int i = 0; i < width * height; ++i) linear[i] = src16[i];
+    } else {
+        return kInvalidTexture;
+    }
+
+    // Tile into 8x8 Morton blocks of u16 using the same LUT as RGBA8.
+    const u8* lut = swizzleLut();
+    for (int y = 0; y < potHeight; ++y) {
+        for (int x = 0; x < potWidth; ++x) {
+            u16 value = 0;
+            if (x < width && y < height) value = linear[static_cast<size_t>(y) * width + x];
+            const u32 tile = ((y >> 3) * (potWidth >> 3) + (x >> 3)) * 64;
+            const u32 offset = tile + lut[(y & 7) * 8 + (x & 7)];
+            tiled[offset] = value;
+        }
+    }
+
+    GPU_TEXCOLOR gpuFormat = GPU_RGBA8;
+    switch (desc.format) {
+    case TextureFormat::RGB565: gpuFormat = GPU_RGB565; break;
+    case TextureFormat::RGBA4444: gpuFormat = GPU_RGBA8; break; // PICA has no RGBA4444; fall back
+    case TextureFormat::RGBA5551: gpuFormat = GPU_RGBA5551; break;
+    case TextureFormat::LA8: gpuFormat = GPU_LA8; break;
+    case TextureFormat::L8: gpuFormat = GPU_L8; break;
+    default: gpuFormat = GPU_RGBA8; break;
+    }
+    // RGBA4444 not natively supported on PICA; expand to RGBA8 instead.
+    if (desc.format == TextureFormat::RGBA4444) {
+        // Re-run as RGBA8 by expanding.
+        std::vector<u8> rgba8(static_cast<size_t>(potWidth * potHeight * 4), 0);
+        // build from linear? linear holds 16-bit packed; expand back is lossy. Instead convert source.
+        // Simpler: redo conversion to RGBA8 from original source.
+        // Fall back to the standard RGBA8 path using original data.
+        if (desc.data) return createTexture(desc.data, desc.width, desc.height, desc.filter);
+        return kInvalidTexture;
+    }
+
+    TextureData data;
+    if (!C3D_TexInit(&data.tex, static_cast<u16>(potWidth), static_cast<u16>(potHeight), gpuFormat)) {
+        log::warn("3DS: Citro3D texture allocation failed");
+        return kInvalidTexture;
+    }
+    C3D_TexUpload(&data.tex, tiled.data());
+    C3D_TexSetFilter(&data.tex, desc.filter == TextureFilter::Nearest ? GPU_NEAREST : GPU_LINEAR,
+                     desc.filter == TextureFilter::Nearest ? GPU_NEAREST : GPU_LINEAR);
+    C3D_TexSetWrap(&data.tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+    C3D_TexFlush(&data.tex);
+    data.alive = true;
+    data.uScale = static_cast<f32>(width) / static_cast<f32>(potWidth);
+    data.vScale = static_cast<f32>(height) / static_cast<f32>(potHeight);
+    textures_.push_back(data);
+    return static_cast<TextureHandle>(textures_.size());
+}
+
 void Citro3DRenderer::destroyTexture(TextureHandle texture)
 {
     if (texture == kInvalidTexture || texture > textures_.size()) return;

@@ -12,7 +12,9 @@ namespace ok {
 // Blender model later only changes this class, not physics or gameplay.
 class KartVisual {
 public:
-    bool init(Renderer& renderer, const KartDef& def, const Color& racerColor, std::string& error);
+    bool init(Renderer& renderer, const KartDef& def, const Color& racerColor, std::string& error,
+              const std::string& modelPath = std::string(),
+              const std::string& texturePath = std::string());
     void shutdown(Renderer& renderer);
 
     void render(Renderer& renderer, const KartBody& body) const;
@@ -32,7 +34,9 @@ private:
     MeshHandle wheel_ = kInvalidMesh;
     Color racerColor_;
     TextureHandle spriteAtlas_ = kInvalidTexture;
+    TextureHandle texture_ = kInvalidTexture;
     int spriteCells_ = 0;
+    bool usingModel_ = false;
 };
 
 } // namespace ok

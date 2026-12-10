@@ -18,6 +18,8 @@ public:
 
     TextureHandle createTexture(const u8* rgba, int width, int height,
                                 TextureFilter filter) override;
+    TextureHandle createTexture(const TextureDesc& desc) override;
+    bool supportsTextureFormat(TextureFormat format) const override;
     void destroyTexture(TextureHandle texture) override;
 
     void beginFrame(const Color& clearColor) override;
@@ -88,6 +90,10 @@ private:
     int width_ = 0;
     int height_ = 0;
     bool ready_ = false;
+    bool supportsBC_ = false;
+    bool supportsETC2_ = false;
+    bool supportsASTC_ = false;
+    bool supportsS3TC_ = false;
 
     unsigned int meshProgram_ = 0;
     unsigned int quadProgram_ = 0;

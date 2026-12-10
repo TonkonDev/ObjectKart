@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <string>
+#include <vector>
 
 namespace sdk {
 
@@ -21,6 +23,20 @@ struct BillboardDraw {
     float pivotU = 0.5f;
     float pivotV = 1.0f;
     float height = 1.15f;     // drawn height in metres (the exported "height")
+    std::array<float, 3> position = {0.0f, 0.0f, 0.0f}; // pivot point in world space
+    bool overlay = false;     // draw after the kart, without depth testing
+};
+
+// Kart proxy for the kart editor. The game draws the exported model; this
+// preview uses the collision box, wheel positions and seat point from the
+// same kart JSON so every value can be checked while editing.
+struct KartDraw {
+    bool enabled = false;
+    std::array<float, 3> halfExtents = {0.8f, 0.5f, 1.25f};
+    std::array<float, 3> bodyColor = {0.85f, 0.25f, 0.2f};
+    std::array<float, 3> accentColor = {0.2f, 0.2f, 0.22f};
+    std::array<float, 3> characterMount = {0.0f, 0.52f, 0.05f};
+    std::vector<std::array<float, 3>> wheels;
 };
 
 // Renders the preview scene into an offscreen texture that ImGui displays.
@@ -30,7 +46,8 @@ public:
     void shutdown();
 
     void render(int width, int height, const PreviewCamera& camera, const BillboardDraw& billboard,
-                bool showGrid, bool showShadow, bool checkerBackground, bool showKartBox = false);
+                bool showGrid, bool showShadow, bool checkerBackground, bool showKartBox = false,
+                const KartDraw* kart = nullptr);
 
     unsigned int colorTexture() const { return colorTexture_; }
     bool valid() const { return colorTexture_ != 0; }

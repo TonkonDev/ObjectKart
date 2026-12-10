@@ -148,6 +148,90 @@ void addLine(std::vector<Vertex>& out, const Vec3& a, const Vec3& b, float u, fl
     out.push_back(Vertex{b.x, b.y, b.z, u, v});
 }
 
+void addQuad(std::vector<Vertex>& out, const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d)
+{
+    const Vertex va{a.x, a.y, a.z, 0, 0};
+    const Vertex vb{b.x, b.y, b.z, 0, 0};
+    const Vertex vc{c.x, c.y, c.z, 0, 0};
+    const Vertex vd{d.x, d.y, d.z, 0, 0};
+    out.push_back(va);
+    out.push_back(vb);
+    out.push_back(vc);
+    out.push_back(va);
+    out.push_back(vc);
+    out.push_back(vd);
+}
+
+// Adds the six faces of an axis-aligned box. `center` is the box centre.
+void addBoxFaces(std::vector<Vertex>& out, const Vec3& center, float hx, float hy, float hz)
+{
+    const Vec3 p000{center.x - hx, center.y - hy, center.z - hz};
+    const Vec3 p001{center.x - hx, center.y - hy, center.z + hz};
+    const Vec3 p010{center.x - hx, center.y + hy, center.z - hz};
+    const Vec3 p011{center.x - hx, center.y + hy, center.z + hz};
+    const Vec3 p100{center.x + hx, center.y - hy, center.z - hz};
+    const Vec3 p101{center.x + hx, center.y - hy, center.z + hz};
+    const Vec3 p110{center.x + hx, center.y + hy, center.z - hz};
+    const Vec3 p111{center.x + hx, center.y + hy, center.z + hz};
+    addQuad(out, p000, p100, p110, p010); // bottom
+    addQuad(out, p001, p011, p111, p101); // top
+    addQuad(out, p010, p110, p111, p011); // front (+Z)
+    addQuad(out, p000, p001, p101, p100); // back (-Z)
+    addQuad(out, p000, p010, p011, p001); // left (-X)
+    addQuad(out, p100, p101, p111, p110); // right (+X)
+}
+
+void addBoxEdges(std::vector<Vertex>& out, const Vec3& center, float hx, float hy, float hz)
+{
+    const Vec3 p000{center.x - hx, center.y - hy, center.z - hz};
+    const Vec3 p001{center.x - hx, center.y - hy, center.z + hz};
+    const Vec3 p010{center.x - hx, center.y + hy, center.z - hz};
+    const Vec3 p011{center.x - hx, center.y + hy, center.z + hz};
+    const Vec3 p100{center.x + hx, center.y - hy, center.z - hz};
+    const Vec3 p101{center.x + hx, center.y - hy, center.z + hz};
+    const Vec3 p110{center.x + hx, center.y + hy, center.z - hz};
+    const Vec3 p111{center.x + hx, center.y + hy, center.z + hz};
+    addLine(out, p000, p001, 0, 0);
+    addLine(out, p001, p011, 0, 0);
+    addLine(out, p011, p010, 0, 0);
+    addLine(out, p010, p000, 0, 0);
+    addLine(out, p100, p101, 0, 0);
+    addLine(out, p101, p111, 0, 0);
+    addLine(out, p111, p110, 0, 0);
+    addLine(out, p110, p100, 0, 0);
+    addLine(out, p000, p100, 0, 0);
+    addLine(out, p001, p101, 0, 0);
+    addLine(out, p010, p110, 0, 0);
+    addLine(out, p011, p111, 0, 0);
+}
+
+// Adds a wheel as a short cylinder whose axle runs along X.
+void addWheel(std::vector<Vertex>& out, const Vec3& center, float radius, float halfWidth,
+              int segments)
+{
+    const Vec3 rightCenter{center.x + halfWidth, center.y, center.z};
+    const Vec3 leftCenter{center.x - halfWidth, center.y, center.z};
+    for (int i = 0; i < segments; ++i) {
+        const float a0 = 2.0f * kPi * static_cast<float>(i) / static_cast<float>(segments);
+        const float a1 = 2.0f * kPi * static_cast<float>(i + 1) / static_cast<float>(segments);
+        const Vec3 p0{center.x + halfWidth, center.y + std::cos(a0) * radius,
+                      center.z + std::sin(a0) * radius};
+        const Vec3 p1{center.x + halfWidth, center.y + std::cos(a1) * radius,
+                      center.z + std::sin(a1) * radius};
+        const Vec3 q0{center.x - halfWidth, center.y + std::cos(a0) * radius,
+                      center.z + std::sin(a0) * radius};
+        const Vec3 q1{center.x - halfWidth, center.y + std::cos(a1) * radius,
+                      center.z + std::sin(a1) * radius};
+        addQuad(out, p0, p1, q1, q0);
+        out.push_back(Vertex{rightCenter.x, rightCenter.y, rightCenter.z, 0, 0});
+        out.push_back(Vertex{p0.x, p0.y, p0.z, 0, 0});
+        out.push_back(Vertex{p1.x, p1.y, p1.z, 0, 0});
+        out.push_back(Vertex{leftCenter.x, leftCenter.y, leftCenter.z, 0, 0});
+        out.push_back(Vertex{q1.x, q1.y, q1.z, 0, 0});
+        out.push_back(Vertex{q0.x, q0.y, q0.z, 0, 0});
+    }
+}
+
 } // namespace
 
 bool Preview3D::init(std::string& error)
@@ -278,7 +362,7 @@ void Preview3D::ensureTarget(int width, int height)
 
 void Preview3D::render(int width, int height, const PreviewCamera& camera,
                        const BillboardDraw& billboard, bool showGrid, bool showShadow,
-                       bool checkerBackground, bool showKartBox)
+                       bool checkerBackground, bool showKartBox, const KartDraw* kart)
 {
     if (program_ == 0) return;
     ensureTarget(width, height);
@@ -385,6 +469,73 @@ void Preview3D::render(int width, int height, const PreviewCamera& camera,
         glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(pivot.size()));
     }
 
+    // ------------------------------------------------------ editable kart proxy
+    if (kart && kart->enabled) {
+        const float hx = kart->halfExtents[0] > 0.05f ? kart->halfExtents[0] : 0.05f;
+        const float hy = kart->halfExtents[1] > 0.05f ? kart->halfExtents[1] : 0.05f;
+        const float hz = kart->halfExtents[2] > 0.05f ? kart->halfExtents[2] : 0.05f;
+        // The collision box is larger than the visual body. Draw a narrower
+        // solid body so the wheels and the seat point stay readable.
+        const float bodyHx = hx * 0.72f;
+        const float bodyHy = hy * 0.95f;
+        const float bodyHz = hz * 0.92f;
+        const Vec3 bodyCenter{0.0f, bodyHy, 0.0f};
+
+        std::vector<Vertex> body;
+        addBoxFaces(body, bodyCenter, bodyHx, bodyHy, bodyHz);
+        glUniform4f(uniformTint_, kart->bodyColor[0], kart->bodyColor[1], kart->bodyColor[2], 1.0f);
+        glBufferData(GL_ARRAY_BUFFER, body.size() * sizeof(Vertex), body.data(), GL_STREAM_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(body.size()));
+
+        // Full collision box, so the editable extents are visible too.
+        std::vector<Vertex> edges;
+        addBoxEdges(edges, Vec3{0.0f, hy, 0.0f}, hx, hy, hz);
+        glUniform4f(uniformTint_, kart->accentColor[0], kart->accentColor[1],
+                    kart->accentColor[2], 1.0f);
+        glBufferData(GL_ARRAY_BUFFER, edges.size() * sizeof(Vertex), edges.data(), GL_STREAM_DRAW);
+        glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(edges.size()));
+
+        std::vector<Vertex> wheelVertices;
+        if (kart->wheels.empty()) {
+            const std::array<std::array<float, 3>, 4> defaults = {{
+                {-0.72f, 0.30f, 0.78f}, {0.72f, 0.30f, 0.78f},
+                {-0.78f, 0.32f, -0.72f}, {0.78f, 0.32f, -0.72f}}};
+            for (const auto& wheel : defaults) {
+                addWheel(wheelVertices, Vec3{wheel[0], wheel[1], wheel[2]}, 0.28f, 0.13f, 14);
+            }
+        } else {
+            for (const auto& wheel : kart->wheels) {
+                addWheel(wheelVertices, Vec3{wheel[0], wheel[1], wheel[2]}, 0.28f, 0.13f, 14);
+            }
+        }
+        glUniform4f(uniformTint_, 0.09f, 0.09f, 0.11f, 1.0f);
+        glBufferData(GL_ARRAY_BUFFER, wheelVertices.size() * sizeof(Vertex), wheelVertices.data(),
+                     GL_STREAM_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(wheelVertices.size()));
+
+        // Seat point: a green cross on top of the kart where the character sits.
+        const Vec3 mount{kart->characterMount[0], kart->characterMount[1], kart->characterMount[2]};
+        std::vector<Vertex> seat;
+        addLine(seat, mount + Vec3{-0.18f, 0.0f, 0.0f}, mount + Vec3{0.18f, 0.0f, 0.0f}, 0, 0);
+        addLine(seat, mount + Vec3{0.0f, 0.0f, -0.18f}, mount + Vec3{0.0f, 0.0f, 0.18f}, 0, 0);
+        addLine(seat, mount, mount + Vec3{0.0f, 0.28f, 0.0f}, 0, 0);
+        glUniform4f(uniformTint_, 0.35f, 0.95f, 0.55f, 1.0f);
+        glBufferData(GL_ARRAY_BUFFER, seat.size() * sizeof(Vertex), seat.data(), GL_STREAM_DRAW);
+        // The mount sits inside the body volume, so draw it on top.
+        glDisable(GL_DEPTH_TEST);
+        glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(seat.size()));
+        glEnable(GL_DEPTH_TEST);
+
+        // Front arrow: the kart model faces +Z.
+        std::vector<Vertex> arrow;
+        addLine(arrow, Vec3{0.0f, 0.03f, hz}, Vec3{0.0f, 0.03f, hz + 0.5f}, 0, 0);
+        addLine(arrow, Vec3{0.0f, 0.03f, hz + 0.5f}, Vec3{-0.14f, 0.03f, hz + 0.32f}, 0, 0);
+        addLine(arrow, Vec3{0.0f, 0.03f, hz + 0.5f}, Vec3{0.14f, 0.03f, hz + 0.32f}, 0, 0);
+        glUniform4f(uniformTint_, 0.95f, 0.82f, 0.35f, 1.0f);
+        glBufferData(GL_ARRAY_BUFFER, arrow.size() * sizeof(Vertex), arrow.data(), GL_STREAM_DRAW);
+        glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(arrow.size()));
+    }
+
     // ------------------------------------------------------------- kart proxy
     // The engine's kart body is roughly 1.6 x 2.5 m and 1.0 m tall (KartDef's
     // collision box), so drawing it makes the character's exported height
@@ -425,7 +576,7 @@ void Preview3D::render(int width, int height, const PreviewCamera& camera,
     if (showShadow) {
         // The shadow needs two perpendicular ground directions; using the
         // billboard's right vector for both collapsed the quad into a line.
-        const Vec3 center{0.0f, 0.0012f, 0.0f};
+        const Vec3 center{billboard.position[0], 0.0012f, billboard.position[2]};
         const Vec3 halfRight = right * (widthWorld * 0.52f);
         const Vec3 halfForward = forward * (widthWorld * 0.34f);
         auto groundPoint = [&](float signRight, float signForward, float u, float v) {
@@ -452,7 +603,8 @@ void Preview3D::render(int width, int height, const PreviewCamera& camera,
     }
 
     // ------------------------------------------------------------- billboard
-    const Vec3 center{0.0f, 0.0f, 0.0f};
+    const Vec3 center{billboard.position[0], billboard.position[1], billboard.position[2]};
+    if (billboard.overlay) glDisable(GL_DEPTH_TEST);
     auto corner = [&](float localX, float localY, float u, float v) {
         const Vec3 point = center + right * localX + up * localY;
         return Vertex{point.x, point.y, point.z, u, v};
@@ -493,6 +645,7 @@ void Preview3D::render(int width, int height, const PreviewCamera& camera,
         glBufferData(GL_ARRAY_BUFFER, outline.size() * sizeof(Vertex), outline.data(), GL_STREAM_DRAW);
         glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(outline.size()));
     }
+    if (billboard.overlay) glEnable(GL_DEPTH_TEST);
 
     glBindTexture(GL_TEXTURE_2D, 0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);

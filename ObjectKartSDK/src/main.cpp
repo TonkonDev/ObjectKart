@@ -147,6 +147,9 @@ int main(int argc, char** argv)
         const float azimuth = argc >= 7 ? static_cast<float>(std::atof(argv[6])) : -1.0f;
         return sdk::runRenderProbe(argv[2], std::atoi(argv[3]), std::atoi(argv[4]), argv[5], azimuth);
     }
+    if (argc >= 5 && std::string(argv[1]) == "--render-kart-ui") {
+        return sdk::runKartUiProbe(argv[2], argv[3], argv[4]);
+    }
     if (argc >= 4 && std::string(argv[1]) == "--render-ui") {
         const int tab = argc >= 5 ? std::atoi(argv[4]) : 0;
         return sdk::runUiProbe(argv[2], argv[3], tab);

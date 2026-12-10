@@ -19,4 +19,10 @@ int runRenderProbe(const std::string& characterFolder, int emotion, int directio
 //   CharacterSDK.exe --render-ui <characterFolder|-> <out.png> [tab]
 int runUiProbe(const std::string& characterFolder, const std::string& outputPath, int tab);
 
+// Renders the whole editor with the Kart Editor window open.
+//
+//   CharacterSDK.exe --render-kart-ui <kartJson> <characterFolder|-> <out.png>
+int runKartUiProbe(const std::string& kartPath, const std::string& characterFolder,
+                   const std::string& outputPath);
+
 } // namespace sdk

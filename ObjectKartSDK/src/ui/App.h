@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Kart.h"
 #include "core/Pack.h"
 #include "core/Project.h"
 #include "gfx/Preview3D.h"
@@ -32,6 +33,8 @@ public:
     bool loadProject(const std::string& folder, std::string& error);
     // Forces the right-hand tab: 0 = Sprite, 1 = Character, 2 = Personality & AI.
     void selectRightTab(int tab) { probeTab_ = tab; }
+    // Opens the kart editor (used by the offscreen UI probe).
+    void openKartEditorForProbe(const std::string& kartPath);
 
     // One reviewed row of a bulk import. Public so the mapping window helpers
     // can iterate it.
@@ -64,7 +67,15 @@ private:
     void drawExportConfirm();
     void drawExportDone();
     void drawPackEditor();
+    void drawKartEditor();
     void drawNewPackWindow();
+
+    // ------------------------------------------------------------- kart editor
+    void refreshKartList();
+    void syncKartEditors();
+    void openKartPath(const std::string& path);
+    void newKartNow();
+    void saveKartEditor(bool saveAs);
     bool doExport(const std::string& directory);
 
     // ------------------------------------------------------------- pack editor
@@ -148,8 +159,22 @@ private:
     // Pack editor state (a separate top-level window).
     Pack pack_;
     bool packOpen_ = false;
+
+    // Kart editor state.
+    sdk::Kart kart_;
+    std::string kartPath_;
+    std::string kartStatus_;
+    std::vector<std::string> kartFiles_;
+    bool kartListLoaded_ = false;
+    PreviewCamera kartCamera_;
+    bool kartDirty_ = false;
+    char kartIdEdit_[96] = "";
+    char kartNameEdit_[96] = "";
+    char kartDescriptionEdit_[1024] = "";
+    char kartModelEdit_[512] = "";
     bool packDirty_ = false;
     bool packEditorOpen_ = false;
+    bool kartEditorOpen_ = false;
     bool showNewPack_ = false;
     std::vector<std::string> packFolders_;
     std::string packStatus_;

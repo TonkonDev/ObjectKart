@@ -71,6 +71,29 @@ int freeDirection(const std::vector<App::BulkRow>& rows, int emotion)
     return 0;
 }
 
+float clampValue(float value, float lo, float hi)
+{
+    return value < lo ? lo : (value > hi ? hi : value);
+}
+
+// Finds kart.json files below a packs folder without following huge trees.
+void collectKartFiles(const std::string& dir, int depth, std::vector<std::string>& out)
+{
+    if (depth < 0) return;
+    std::vector<fsx::DirItem> items;
+    std::string error;
+    if (!fsx::listDirectory(dir, items, error)) return;
+    for (const fsx::DirItem& item : items) {
+        if (item.name.empty() || item.name[0] == '.') continue;
+        const std::string full = fsx::join(dir, item.name);
+        if (item.isDirectory) {
+            if (depth > 0) collectKartFiles(full, depth - 1, out);
+        } else if (item.name == "kart.json") {
+            out.push_back(full);
+        }
+    }
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -1086,8 +1109,8 @@ void App::drawPackEditor()
         ImGui::TextWrapped("Select a pack on the left, open a pack folder, or create a new pack. "
                            "Existing packs under Content are discovered automatically.");
         ImGui::Spacing();
-        ImGui::TextColored(kMuted, "Future kart and track editors can add their JSON files to the "
-                                   "content lists below.");
+        ImGui::TextColored(kMuted, "The Kart Editor writes kart JSON files; add them to the content "
+                                   "lists below so the game finds them.");
         ImGui::EndChild();
         ImGui::End();
         return;
@@ -1260,6 +1283,406 @@ void App::drawPackEditor()
     }
 
     ImGui::EndChild();
+    ImGui::End();
+}
+
+// ---------------------------------------------------------------------------
+// Kart editor
+// ---------------------------------------------------------------------------
+
+void App::refreshKartList()
+{
+    if (gameContentRoot_.empty()) gameContentRoot_ = findGameContentRoot();
+    std::vector<std::string> roots;
+    if (!gameContentRoot_.empty()) roots.push_back(fsx::join(gameContentRoot_, "Packs"));
+    roots.push_back(fsx::join(fsx::join(fsx::currentDirectory(), "Content"), "Packs"));
+    roots.push_back(fsx::join(fsx::join(fsx::join(fsx::currentDirectory(), "Build"), "Content"),
+                             "Packs"));
+
+    std::vector<std::string> found;
+    for (const std::string& root : roots) {
+        if (fsx::isDirectory(root)) collectKartFiles(root, 6, found);
+    }
+
+    kartFiles_.clear();
+    std::set<std::string> seen;
+    for (const std::string& path : found) {
+        const std::string key = fsx::absolute(path);
+        if (seen.insert(key).second) kartFiles_.push_back(path);
+    }
+    std::sort(kartFiles_.begin(), kartFiles_.end());
+    kartListLoaded_ = true;
+    kartStatus_ = std::to_string(kartFiles_.size()) + " kart(s) found.";
+}
+
+void App::syncKartEditors()
+{
+    std::snprintf(kartIdEdit_, sizeof(kartIdEdit_), "%s", kart_.id.c_str());
+    std::snprintf(kartNameEdit_, sizeof(kartNameEdit_), "%s", kart_.displayName.c_str());
+    std::snprintf(kartDescriptionEdit_, sizeof(kartDescriptionEdit_), "%s", kart_.description.c_str());
+    std::snprintf(kartModelEdit_, sizeof(kartModelEdit_), "%s", kart_.model.c_str());
+    kartDirty_ = false;
+}
+
+void App::openKartPath(const std::string& path)
+{
+    Kart loaded;
+    std::string error;
+    if (!loaded.loadFromFile(path, error)) {
+        kartStatus_ = "Open failed: " + error;
+        setStatus(kartStatus_);
+        return;
+    }
+    kart_ = loaded;
+    kartPath_ = path;
+    syncKartEditors();
+    kartStatus_ = "Opened " + fsx::baseName(fsx::parent(path));
+    setStatus("Opened kart: " + path);
+}
+
+void App::openKartEditorForProbe(const std::string& kartPath)
+{
+    kartEditorOpen_ = true;
+    if (kartPath.empty()) refreshKartList();
+    else openKartPath(kartPath);
+}
+
+void App::newKartNow()
+{
+    std::string path;
+    if (!saveJsonFile(path, "kart.json", "Create kart JSON")) return;
+
+    Kart created;
+    const std::string folder = fsx::baseName(fsx::parent(path));
+    std::string id = fsx::sanitizeName(folder);
+    if (id == "character") id = "my_kart";
+    created.id = id;
+    created.displayName = folder.empty() ? id : folder;
+    created.description.clear();
+    created.visualScale = 1.0f;
+    created.model = "kart_model.obj";
+    created.bodyColor = {0.85f, 0.25f, 0.2f};
+    created.accentColor = {0.2f, 0.2f, 0.22f};
+    created.characterMount = {0.0f, 0.52f, 0.05f};
+    created.collisionHalfExtents = {0.8f, 0.5f, 1.25f};
+    created.collisionRadius = 1.1f;
+    created.wheels.push_back({-0.72f, 0.30f, 0.78f});
+    created.wheels.push_back({0.72f, 0.30f, 0.78f});
+    created.wheels.push_back({-0.78f, 0.32f, -0.72f});
+    created.wheels.push_back({0.78f, 0.32f, -0.72f});
+    created.physics["max_speed"] = 27.0f;
+    created.physics["acceleration"] = 20.0f;
+
+    std::string error;
+    if (!created.saveToFile(path, error)) {
+        kartStatus_ = "Create failed: " + error;
+        setStatus(kartStatus_);
+        return;
+    }
+    kart_ = created;
+    kartPath_ = path;
+    syncKartEditors();
+    refreshKartList();
+    kartStatus_ = "Created " + path;
+    setStatus(kartStatus_);
+}
+
+void App::saveKartEditor(bool saveAs)
+{
+    if (kartPath_.empty() || saveAs) {
+        std::string path;
+        const std::string suggestion = kartPath_.empty() ? "kart.json" : fsx::fileName(kartPath_);
+        if (!saveJsonFile(path, suggestion, "Save kart JSON")) return;
+        kartPath_ = path;
+    }
+
+    kart_.id = kartIdEdit_;
+    kart_.displayName = kartNameEdit_;
+    kart_.description = kartDescriptionEdit_;
+    kart_.model = kartModelEdit_;
+
+    std::string error;
+    if (!kart_.saveToFile(kartPath_, error)) {
+        kartStatus_ = "Save failed: " + error;
+        setStatus(kartStatus_);
+        return;
+    }
+    kartDirty_ = false;
+    kartStatus_ = "Saved " + kartPath_;
+    setStatus(kartStatus_);
+    refreshKartList();
+}
+
+void App::drawKartEditor()
+{
+    if (!kartEditorOpen_) return;
+    if (!kartListLoaded_) refreshKartList();
+
+    ImGui::SetNextWindowSize(ImVec2(1280.0f, 760.0f), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Kart Editor", &kartEditorOpen_)) {
+        ImGui::End();
+        return;
+    }
+
+    if (ImGui::Button("New kart...")) newKartNow();
+    ImGui::SameLine();
+    if (ImGui::Button("Open kart...")) {
+        std::string file;
+        if (openJsonFile(file, "Open kart JSON")) openKartPath(file);
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(kartPath_.empty());
+    if (ImGui::Button("Save")) saveKartEditor(false);
+    ImGui::SameLine();
+    if (ImGui::Button("Save As...")) saveKartEditor(true);
+    ImGui::SameLine();
+    if (ImGui::Button("Reload")) openKartPath(kartPath_);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Refresh list")) refreshKartList();
+    if (kartDirty_) {
+        ImGui::SameLine();
+        ImGui::TextColored(kWarn, "unsaved");
+    }
+    if (!kartStatus_.empty()) {
+        ImGui::SameLine();
+        ImGui::TextColored(kMuted, "%s", kartStatus_.c_str());
+    }
+    ImGui::Separator();
+
+    // Left: every kart.json found under Content/Packs.
+    ImGui::BeginChild("##kartList", ImVec2(220.0f, 0.0f), ImGuiChildFlags_Border);
+    ImGui::TextColored(kAccent, "Karts");
+    ImGui::TextColored(kMuted, "%d found", static_cast<int>(kartFiles_.size()));
+    ImGui::Separator();
+    for (const std::string& file : kartFiles_) {
+        const std::string pack = fsx::baseName(fsx::parent(fsx::parent(file)));
+        const std::string label = fsx::stem(fsx::parent(file)) + "  [" + pack + "]";
+        const bool selected = !kartPath_.empty() &&
+                              fsx::absolute(kartPath_) == fsx::absolute(file);
+        ImGui::PushID(file.c_str());
+        if (ImGui::Selectable(label.c_str(), selected)) openKartPath(file);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", file.c_str());
+        ImGui::PopID();
+    }
+    if (kartFiles_.empty()) {
+        ImGui::TextColored(kMuted, "No kart.json files found.\nUse Open kart... to browse.");
+    }
+    ImGui::EndChild();
+    ImGui::SameLine();
+
+    // Middle: fields.
+    ImGui::BeginChild("##kartFields", ImVec2(500.0f, 0.0f), ImGuiChildFlags_Border);
+    if (kartPath_.empty()) {
+        ImGui::TextWrapped("Open a kart JSON, or create a new one. The editor writes the same "
+                           "fields the engine reads.");
+        ImGui::Spacing();
+        ImGui::TextColored(kMuted, "Kart fields: id, display_name, description, visual_scale, "
+                                   "model, body_color, accent_color, character_mount, "
+                                   "collision, wheels, physics.");
+    } else {
+        ImGui::TextColored(kAccent, "Identity");
+        ImGui::TextColored(kMuted, "Id");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::InputText("##kid", kartIdEdit_, sizeof(kartIdEdit_))) {
+            kart_.id = kartIdEdit_;
+            kartDirty_ = true;
+        }
+        ImGui::TextColored(kMuted, "Display name");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::InputText("##kname", kartNameEdit_, sizeof(kartNameEdit_))) {
+            kart_.displayName = kartNameEdit_;
+            kartDirty_ = true;
+        }
+        ImGui::TextColored(kMuted, "Description");
+        if (ImGui::InputTextMultiline("##kdesc", kartDescriptionEdit_, sizeof(kartDescriptionEdit_),
+                                      ImVec2(-1.0f, 54.0f))) {
+            kart_.description = kartDescriptionEdit_;
+            kartDirty_ = true;
+        }
+        ImGui::TextColored(kMuted, "Model file");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::InputText("##kmodel", kartModelEdit_, sizeof(kartModelEdit_))) {
+            kart_.model = kartModelEdit_;
+            kartDirty_ = true;
+        }
+        ImGui::TextColored(kMuted, "Visual scale");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::SliderFloat("##kvs", &kart_.visualScale, 0.1f, 3.0f)) kartDirty_ = true;
+
+        ImGui::Spacing();
+        ImGui::TextColored(kAccent, "Colors");
+        if (ImGui::ColorEdit3("Body##kart", kart_.bodyColor.data())) kartDirty_ = true;
+        if (ImGui::ColorEdit3("Accent##kart", kart_.accentColor.data())) kartDirty_ = true;
+
+        ImGui::Spacing();
+        ImGui::TextColored(kAccent, "Seat and collision");
+        ImGui::TextColored(kMuted, "Seat mount");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::DragFloat3("##kartseat", kart_.characterMount.data(), 0.01f, -3.0f, 3.0f,
+                              "%.2f")) kartDirty_ = true;
+        ImGui::TextColored(kMuted, "Collision half extents");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::DragFloat3("##kartcollision", kart_.collisionHalfExtents.data(),
+                              0.01f, 0.05f, 5.0f, "%.2f")) kartDirty_ = true;
+        ImGui::TextColored(kMuted, "Collision radius");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::DragFloat("##kartradius", &kart_.collisionRadius, 0.01f, 0.1f, 5.0f,
+                             "%.2f")) kartDirty_ = true;
+
+        ImGui::Spacing();
+        ImGui::TextColored(kAccent, "Wheels");
+        ImGui::TextColored(kMuted, "Order: front-left, front-right, rear-left, rear-right.");
+        const char* wheelNames[4] = {"FL", "FR", "RL", "RR"};
+        int removeWheel = -1;
+        for (size_t i = 0; i < kart_.wheels.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            if (i < 4) {
+                ImGui::TextColored(kMuted, "%s", wheelNames[i]);
+            } else {
+                ImGui::TextColored(kMuted, "Wheel %zu", i);
+            }
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(-40.0f);
+            if (ImGui::DragFloat3("##kw", kart_.wheels[i].data(), 0.01f, -5.0f, 5.0f, "%.2f")) {
+                kartDirty_ = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("X")) removeWheel = static_cast<int>(i);
+            ImGui::PopID();
+        }
+        if (removeWheel >= 0) {
+            kart_.wheels.erase(kart_.wheels.begin() + removeWheel);
+            kartDirty_ = true;
+        }
+        if (ImGui::Button("Add wheel")) {
+            kart_.wheels.push_back({0.0f, 0.3f, 0.0f});
+            kartDirty_ = true;
+        }
+        if (kart_.wheels.empty()) {
+            if (ImGui::Button("Add four wheels")) {
+                kart_.wheels.push_back({-0.72f, 0.30f, 0.78f});
+                kart_.wheels.push_back({0.72f, 0.30f, 0.78f});
+                kart_.wheels.push_back({-0.78f, 0.32f, -0.72f});
+                kart_.wheels.push_back({0.78f, 0.32f, -0.72f});
+                kartDirty_ = true;
+            }
+        }
+
+        ImGui::Spacing();
+        ImGui::TextColored(kAccent, "Physics");
+        for (auto& kv : kart_.physics) {
+            float value = kv.second;
+            char label[128];
+            std::snprintf(label, sizeof(label), "%s##kphysics", kv.first.c_str());
+            if (ImGui::InputFloat(label, &value, 0.1f, 1.0f, "%.2f")) {
+                kv.second = value;
+                kartDirty_ = true;
+            }
+        }
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        if (ImGui::Button("Save kart", ImVec2(180.0f, 32.0f))) saveKartEditor(false);
+    }
+    ImGui::EndChild();
+    ImGui::SameLine();
+
+    // Right: live 3D preview.
+    ImGui::BeginChild("##kartPreview", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Border);
+    if (kartPath_.empty()) {
+        ImGui::TextWrapped("Open or create a kart to see the body, wheels, seat point and character.");
+    } else {
+        ImGui::TextColored(kMuted, "Preview (body, wheels, green seat, character)");
+        ImVec2 area = ImGui::GetContentRegionAvail();
+        if (area.y > 90.0f) area.y -= 62.0f;
+        if (area.y < 160.0f) area.y = 160.0f;
+        ImGui::BeginChild("##kartView", ImVec2(0.0f, area.y), ImGuiChildFlags_Border,
+                          ImGuiWindowFlags_NoScrollbar);
+        const ImVec2 viewSize = ImGui::GetContentRegionAvail();
+        if (viewSize.x >= 16.0f && viewSize.y >= 16.0f) {
+            KartDraw kartDraw;
+            kartDraw.enabled = true;
+            kartDraw.halfExtents = kart_.collisionHalfExtents;
+            kartDraw.bodyColor = kart_.bodyColor;
+            kartDraw.accentColor = kart_.accentColor;
+            kartDraw.characterMount = kart_.characterMount;
+            kartDraw.wheels = kart_.wheels;
+
+            BillboardDraw billboard;
+            billboard.height = project_.root.empty() ? 1.0f : project_.character.worldHeight;
+            billboard.aspect = 0.55f;
+            billboard.position = kart_.characterMount;
+            billboard.overlay = true;
+            if (!project_.root.empty()) {
+                const int spriteForCamera = directionForAzimuth(kartCamera_.azimuthDegrees);
+                const SpriteSlot& cameraSlot = project_.character.slot(emotion_, spriteForCamera);
+                billboard.pivotU = pivotU(project_.character, cameraSlot);
+                billboard.pivotV = pivotV(project_.character, cameraSlot);
+                if (cameraSlot.hasSprite()) {
+                    const TextureCache::Entry& entry =
+                        textures_.get(project_.slotAbsolutePath(emotion_, spriteForCamera));
+                    billboard.texture = entry.texture;
+                    if (entry.height > 0) {
+                        billboard.aspect = static_cast<float>(entry.width) /
+                                           static_cast<float>(entry.height);
+                    }
+                }
+            }
+
+            preview_.render(static_cast<int>(viewSize.x), static_cast<int>(viewSize.y), kartCamera_,
+                            billboard, showGrid_, showShadow_, checkerBackground_, false, &kartDraw);
+            ImGui::Image(toTex(preview_.colorTexture()), viewSize, ImVec2(0, 1), ImVec2(1, 0));
+
+            const bool hovered = ImGui::IsItemHovered();
+            if (hovered) {
+                const float wheel = ImGui::GetIO().MouseWheel;
+                if (wheel != 0.0f) {
+                    kartCamera_.distance = clampValue(kartCamera_.distance * (1.0f - wheel * 0.12f),
+                                                      1.5f, 16.0f);
+                }
+            }
+            if (hovered && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+                const ImVec2 delta = ImGui::GetIO().MouseDelta;
+                kartCamera_.azimuthDegrees += delta.x * 0.45f;
+                kartCamera_.elevationDegrees =
+                    clampValue(kartCamera_.elevationDegrees - delta.y * 0.35f, -20.0f, 80.0f);
+                while (kartCamera_.azimuthDegrees >= 360.0f) kartCamera_.azimuthDegrees -= 360.0f;
+                while (kartCamera_.azimuthDegrees < 0.0f) kartCamera_.azimuthDegrees += 360.0f;
+            }
+        }
+        ImGui::EndChild();
+
+        if (ImGui::Button("Reset camera")) {
+            kartCamera_.azimuthDegrees = 35.0f;
+            kartCamera_.elevationDegrees = 20.0f;
+            kartCamera_.distance = 5.5f;
+        }
+        ImGui::SameLine();
+        ImGui::Checkbox("Grid##kart", &showGrid_);
+        ImGui::SameLine();
+        ImGui::Checkbox("Shadow##kart", &showShadow_);
+        ImGui::SameLine();
+        ImGui::Checkbox("Checker##kart", &checkerBackground_);
+        ImGui::TextColored(kMuted, "Drag to orbit. Mouse wheel zooms.");
+
+        if (!kart_.model.empty()) {
+            std::string modelPath = kart_.model;
+            if (!fsx::exists(modelPath)) {
+                modelPath = fsx::join(fsx::parent(kartPath_), kart_.model);
+            }
+            if (fsx::exists(modelPath)) {
+                ImGui::TextColored(kGood, "Model found: %s", kart_.model.c_str());
+            } else {
+                ImGui::TextColored(kWarn, "Model not found: %s", modelPath.c_str());
+            }
+        }
+        if (project_.root.empty()) {
+            ImGui::TextColored(kMuted, "Open a character to preview it on the seat.");
+        }
+    }
+    ImGui::EndChild();
+
     ImGui::End();
 }
 

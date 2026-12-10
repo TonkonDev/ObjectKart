@@ -22,19 +22,33 @@ bool CharacterVisual::init(Renderer& renderer, const CharacterDef& def, const Ve
 
     bool textureReady = false;
     if (!def.atlasFile.empty()) {
-        ImageRGBA image;
+        std::string oktexPath = def.atlasFile;
+        size_t dot = oktexPath.find_last_of('.');
+        if (dot != std::string::npos) oktexPath = oktexPath.substr(0, dot) + ".oktex";
+        else oktexPath += ".oktex";
+        TextureDesc desc;
         std::string loadError;
-        if (loadImageRGBA(def.atlasFile, image, loadError)) {
-            if (image.width != sheet_.atlasWidth || image.height != sheet_.atlasHeight) {
+        bool loaded = loadTextureFile(oktexPath, desc, loadError);
+        if (!loaded) loaded = loadTextureFile(def.atlasFile, desc, loadError);
+        if (loaded) {
+            if (desc.width != sheet_.atlasWidth || desc.height != sheet_.atlasHeight) {
                 if (!warning_.empty()) warning_ += "; ";
                 warning_ += "sprite atlas size does not match metadata for '" + def.id + "'";
             }
-            atlas_ = renderer.createTexture(image.pixels.data(), image.width, image.height);
+            atlas_ = renderer.createTexture(desc);
             if (atlas_ != kInvalidTexture) {
                 placeholder_ = false;
                 textureReady = true;
             } else {
-                warning_ += "; failed to upload sprite atlas";
+                ImageRGBA image;
+                std::string imgErr;
+                if (loadImageRGBA(def.atlasFile, image, imgErr)) {
+                    atlas_ = renderer.createTexture(image.pixels.data(), image.width, image.height);
+                    if (atlas_ != kInvalidTexture) { placeholder_ = false; textureReady = true; }
+                    else warning_ += "; failed to upload sprite atlas";
+                } else {
+                    warning_ += "; " + imgErr + " (using placeholder)";
+                }
             }
         } else {
             if (!warning_.empty()) warning_ += "; ";

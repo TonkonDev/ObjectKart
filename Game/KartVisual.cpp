@@ -1,6 +1,8 @@
 #include "KartVisual.h"
 
 #include "Rendering/MeshBuilder.h"
+#include "Resources/ImageLoader.h"
+#include "Resources/ModelLoader.h"
 
 #include <cmath>
 
@@ -17,10 +19,38 @@ Color shade(const Color& c, f32 factor)
 } // namespace
 
 bool KartVisual::init(Renderer& renderer, const KartDef& def, const Color& racerColor,
-                      std::string& error)
+                      std::string& error, const std::string& modelPath,
+                      const std::string& texturePath)
 {
     def_ = &def;
     racerColor_ = racerColor;
+
+    const std::string resolvedModel = modelPath.empty() ? def.modelPath : modelPath;
+
+    // If a model path is provided and loads successfully, use it instead of
+    // the procedural kart. Otherwise fall back to the procedural mesh.
+    if (!resolvedModel.empty()) {
+        MeshData meshData;
+        std::string loadError;
+        if (loadOBJ(resolvedModel, meshData, loadError)) {
+            chassis_ = renderer.createMesh(meshData.vertices, meshData.indices);
+            if (chassis_ != kInvalidMesh) {
+                usingModel_ = true;
+                wheel_ = kInvalidMesh;
+                // Optional texture.
+                if (!texturePath.empty()) {
+                    TextureDesc desc;
+                    std::string texError;
+                    if (loadTextureFile(texturePath, desc, texError) && desc.data) {
+                        texture_ = renderer.createTexture(desc);
+                    }
+                }
+                return true;
+            }
+        }
+        // Fall through to procedural on failure.
+        usingModel_ = false;
+    }
 
     const Color body = racerColor;
     const Color accent = def.accentColor;
@@ -66,6 +96,10 @@ void KartVisual::shutdown(Renderer& renderer)
         renderer.destroyTexture(spriteAtlas_);
         spriteAtlas_ = kInvalidTexture;
     }
+    if (texture_ != kInvalidTexture) {
+        renderer.destroyTexture(texture_);
+        texture_ = kInvalidTexture;
+    }
     if (chassis_ != kInvalidMesh) {
         renderer.destroyMesh(chassis_);
         chassis_ = kInvalidMesh;
@@ -92,8 +126,10 @@ void KartVisual::render(Renderer& renderer, const KartBody& body) const
 
     Material material;
     material.tint = Color(1, 1, 1, 1);
+    material.texture = texture_;
     renderer.drawMesh(chassis_, base, material);
 
+    if (wheel_ != kInvalidMesh) {
     for (int i = 0; i < 4; ++i) {
         const bool front = i < 2;
         // Spin around the wheel's own axle first, then steer the whole wheel,
@@ -105,6 +141,7 @@ void KartVisual::render(Renderer& renderer, const KartBody& body) const
         anchor.x += anchor.x >= 0.0f ? 0.10f : -0.10f;
         wheelLocal = wheelLocal * Mat4::translation(anchor);
         renderer.drawMesh(wheel_, wheelLocal * base, material);
+    }
     }
 }
 

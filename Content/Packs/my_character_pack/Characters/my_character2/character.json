@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "id": "my_character2",
+  "name": "My Character",
+  "description": "",
+  "height": 1.15,
+  "ai_skill": 1.0,
+  "ai_aggression": 1.0,
+  "default_pivot": {
+    "u": 0.5,
+    "v": 1.0
+  },
+  "directions": [
+    {
+      "index": 0,
+      "name": "Front",
+      "degrees": 0.0
+    },
+    {
+      "index": 1,
+      "name": "Front-right",
+      "degrees": 22.5
+    },
+    {
+      "index": 2,
+      "name": "Front-right",
+      "degrees": 45.0
+    },
+    {
+      "index": 3,
+      "name": "Front-right",
+      "degrees": 67.5
+    },
+    {
+      "index": 4,
+      "name": "Right",
+      "degrees": 90.0
+    },
+    {
+      "index": 5,
+      "name": "Back-right",
+      "degrees": 112.5
+    },
+    {
+      "index": 6,
+      "name": "Back-right",
+      "degrees": 135.0
+    },
+    {
+      "index": 7,
+      "name": "Back-right",
+      "degrees": 157.5
+    },
+    {
+      "index": 8,
+      "name": "Back",
+      "degrees": 180.0
+    },
+    {
+      "index": 9,
+      "name": "Back-left",
+      "degrees": 202.5
+    },
+    {
+      "index": 10,
+      "name": "Back-left",
+      "degrees": 225.0
+    },
+    {
+      "index": 11,
+      "name": "Back-left",
+      "degrees": 247.5
+    },
+    {
+      "index": 12,
+      "name": "Left",
+      "degrees": 270.0
+    },
+    {
+      "index": 13,
+      "name": "Front-left",
+      "degrees": 292.5
+    },
+    {
+      "index": 14,
+      "name": "Front-left",
+      "degrees": 315.0
+    },
+    {
+      "index": 15,
+      "name": "Front-left",
+      "degrees": 337.5
+    }
+  ],
+  "sprites": {
+    "normal": [
+      {
+        "index": 0,
+        "file": "sprites/normal/normal_00.png",
+        "width": 125,
+        "height": 125,
+        "pivot": {
+          "u": 0.5,
+          "v": 1.0
+        },
+        "pivot_override": false
+      }
+    ],
+    "happy": [],
+    "scared": [],
+    "sad": []
+  }
+}

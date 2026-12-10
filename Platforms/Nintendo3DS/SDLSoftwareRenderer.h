@@ -23,6 +23,8 @@ public:
 
     TextureHandle createTexture(const u8* rgba, int width, int height,
                                 TextureFilter filter) override;
+    TextureHandle createTexture(const TextureDesc& desc) override;
+    bool supportsTextureFormat(TextureFormat format) const override;
     void destroyTexture(TextureHandle texture) override;
 
     void beginFrame(const Color& clearColor) override;

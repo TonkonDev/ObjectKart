@@ -7,7 +7,9 @@
   "game_version": "0.1.0",
   "id": "pack",
   "items": [],
-  "karts": [],
+  "karts": [
+    "Karts/my_kart/kart.json"
+  ],
   "name": "Mnozhik",
   "schema": 1,
   "tracks": [],

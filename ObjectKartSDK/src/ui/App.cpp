@@ -72,6 +72,9 @@ bool App::init(SDL_Window* window, std::string& error)
 {
     window_ = window;
     if (!preview_.init(error)) return false;
+    kartCamera_.azimuthDegrees = 35.0f;
+    kartCamera_.elevationDegrees = 20.0f;
+    kartCamera_.distance = 5.5f;
     setStatus("Select a direction and import a sprite to begin.");
     return true;
 }
@@ -218,6 +221,7 @@ void App::frame()
     drawExportConfirm();
     drawExportDone();
     drawPackEditor();
+    drawKartEditor();
     drawNewPackWindow();
     drawExitPrompt();
 
@@ -237,6 +241,8 @@ void App::drawToolbar(float width)
         if (packFolders_.empty()) refreshPackList();
         packEditorOpen_ = true;
     }
+    ImGui::SameLine();
+    if (ImGui::Button("Kart Editor")) kartEditorOpen_ = true;
     ImGui::SameLine();
     ImGui::TextColored(kMuted, "|");
     ImGui::SameLine();

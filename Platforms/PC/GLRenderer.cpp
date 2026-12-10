@@ -22,6 +22,8 @@ namespace {
 // instead of the desktop GLSL 3.30 sources.
 const char* kMeshVertexShader = R"(#version 300 es
 precision highp float;
+precision highp sampler2D;
+precision highp sampler2DShadow;
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec4 aColor;
@@ -48,6 +50,8 @@ void main()
 
 const char* kMeshFragmentShader = R"(#version 300 es
 precision highp float;
+precision highp sampler2D;
+precision highp sampler2DShadow;
 in vec3 vNormal;
 in vec3 vWorldPos;
 in vec4 vColor;
@@ -107,6 +111,8 @@ void main()
 
 const char* kQuadVertexShader = R"(#version 300 es
 precision highp float;
+precision highp sampler2D;
+precision highp sampler2DShadow;
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec2 aUV;
 layout(location = 2) in vec4 aColor;
@@ -123,6 +129,8 @@ void main()
 
 const char* kQuadFragmentShader = R"(#version 300 es
 precision highp float;
+precision highp sampler2D;
+precision highp sampler2DShadow;
 in vec2 vUV;
 in vec4 vColor;
 uniform sampler2D uTexture;
@@ -141,6 +149,8 @@ void main()
 
 const char* kShadowVertexShader = R"(#version 300 es
 precision highp float;
+precision highp sampler2D;
+precision highp sampler2DShadow;
 layout(location = 0) in vec3 aPos;
 uniform mat4 uLightViewProj;
 uniform mat4 uModel;
@@ -152,6 +162,8 @@ void main()
 
 const char* kShadowFragmentShader = R"(#version 300 es
 precision highp float;
+precision highp sampler2D;
+precision highp sampler2DShadow;
 out vec4 FragColor;
 void main()
 {
@@ -161,6 +173,8 @@ void main()
 
 const char* kMode7VertexShader = R"(#version 300 es
 precision highp float;
+precision highp sampler2D;
+precision highp sampler2DShadow;
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec2 aUV;
 out vec2 vUV;
@@ -173,6 +187,8 @@ void main()
 
 const char* kMode7FragmentShader = R"(#version 300 es
 precision highp float;
+precision highp sampler2D;
+precision highp sampler2DShadow;
 in vec2 vUV;
 uniform sampler2D uTrackMap;
 uniform vec3 uTrackMin;
@@ -493,6 +509,7 @@ bool GLRenderer::init(void* nativeWindow, int width, int height)
     loaded &= (OK_LOAD_PROC(DrawBuffers, glDrawBuffers), true);
     loaded &= (OK_LOAD_PROC(ReadBuffer, glReadBuffer), true);
     loaded &= (OK_LOAD_PROC(Uniform2f, glUniform2f), true);
+    loaded &= (OK_LOAD_PROC(CompressedTexImage2D, glCompressedTexImage2D), true);
 #undef OK_LOAD_PROC
     if (!loaded) {
         log::error("GLRenderer: OpenGL 3.3 functions unavailable");
@@ -502,6 +519,19 @@ bool GLRenderer::init(void* nativeWindow, int width, int height)
 
     const GLubyte* version = glGetString(GL_VERSION);
     log::info(std::string("OpenGL: ") + reinterpret_cast<const char*>(version ? version : (const GLubyte*)"unknown"));
+
+    // Capability detection for compressed texture formats.
+    const char* exts = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+    std::string extStr = exts ? exts : "";
+    const GLubyte* ver2 = glGetString(GL_VERSION);
+    int major = 0, minor = 0;
+    if (ver2) sscanf(reinterpret_cast<const char*>(ver2), "%d.%d", &major, &minor);
+    supportsS3TC_ = extStr.find("GL_EXT_texture_compression_s3tc") != std::string::npos;
+    supportsBC_ = supportsS3TC_ || extStr.find("GL_ARB_texture_compression") != std::string::npos;
+    supportsETC2_ = (major > 4 || (major == 4 && minor >= 3)) ||
+                    extStr.find("GL_ARB_ES3_compatibility") != std::string::npos ||
+                    extStr.find("GL_OES_compressed_ETC2") != std::string::npos;
+    supportsASTC_ = extStr.find("GL_KHR_texture_compression_astc") != std::string::npos;
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
@@ -924,6 +954,104 @@ TextureHandle GLRenderer::createTexture(const u8* rgba, int width, int height,
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     glBindTexture(GL_TEXTURE_2D, 0);
     if (texture == 0) return kInvalidTexture;
+    textures_.push_back(texture);
+    return static_cast<TextureHandle>(textures_.size());
+}
+
+bool GLRenderer::supportsTextureFormat(TextureFormat format) const
+{
+    switch (format) {
+    case TextureFormat::RGBA8:
+    case TextureFormat::RGB565:
+    case TextureFormat::RGBA4444:
+    case TextureFormat::RGBA5551:
+        return true;
+    case TextureFormat::BC1:
+    case TextureFormat::BC3:
+    case TextureFormat::BC5:
+        return supportsBC_ || supportsS3TC_;
+    case TextureFormat::ETC2_RGB8:
+    case TextureFormat::ETC2_RGBA8:
+        return supportsETC2_;
+    case TextureFormat::ETC1:
+    case TextureFormat::ETC1A4:
+        return false; // ETC1 not natively on desktop GL core; use ETC2
+    case TextureFormat::ASTC_4x4:
+        return supportsASTC_;
+    default:
+        return false;
+    }
+}
+
+TextureHandle GLRenderer::createTexture(const TextureDesc& desc)
+{
+    if (desc.width <= 0 || desc.height <= 0 || !ready_) return kInvalidTexture;
+
+    // Uncompressed 16-bit / RGBA8 paths.
+    if (!isCompressedTextureFormat(desc.format)) {
+        if (desc.format == TextureFormat::RGBA8) {
+            if (desc.data) return createTexture(desc.data, desc.width, desc.height, desc.filter);
+            return kInvalidTexture;
+        }
+        GLuint texture = 0;
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        const GLint glFilter = desc.filter == TextureFilter::Nearest ? GL_NEAREST : GL_LINEAR;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, glFilter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, glFilter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        GLenum internalFormat = GL_RGBA8;
+        GLenum type = GL_UNSIGNED_BYTE;
+        GLenum format = GL_RGBA;
+        if (desc.format == TextureFormat::RGB565) {
+            internalFormat = GL_RGB; type = GL_UNSIGNED_SHORT_5_6_5; format = GL_RGB;
+        } else if (desc.format == TextureFormat::RGBA4444) {
+            internalFormat = GL_RGBA; type = GL_UNSIGNED_SHORT_4_4_4_4; format = GL_RGBA;
+        } else if (desc.format == TextureFormat::RGBA5551) {
+            internalFormat = GL_RGBA; type = GL_UNSIGNED_SHORT_5_5_5_1; format = GL_RGBA;
+        }
+        glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, desc.width, desc.height, 0, format, type,
+                     desc.data);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        if (texture == 0) return kInvalidTexture;
+        textures_.push_back(texture);
+        return static_cast<TextureHandle>(textures_.size());
+    }
+
+    // Compressed path.
+    if (!desc.data || desc.dataSize == 0) return kInvalidTexture;
+    if (!supportsTextureFormat(desc.format)) return kInvalidTexture;
+
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    const GLint glFilter = desc.filter == TextureFilter::Nearest ? GL_NEAREST : GL_LINEAR;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, glFilter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, glFilter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    GLenum internalFormat = 0;
+    switch (desc.format) {
+    case TextureFormat::BC1: internalFormat = 0x83F0; break; // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+    case TextureFormat::BC3: internalFormat = 0x83F3; break; // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+    case TextureFormat::BC5: internalFormat = 0x8DBB; break; // GL_COMPRESSED_RG_RGTC2
+    case TextureFormat::ETC2_RGB8: internalFormat = 0x9274; break; // GL_COMPRESSED_RGB8_ETC2
+    case TextureFormat::ETC2_RGBA8: internalFormat = 0x9278; break; // GL_COMPRESSED_RGBA8_ETC2_EAC
+    case TextureFormat::ASTC_4x4: internalFormat = 0x93B0; break; // GL_COMPRESSED_RGBA_ASTC_4x4_KHR
+    default: break;
+    }
+    if (internalFormat == 0) { glDeleteTextures(1, &texture); return kInvalidTexture; }
+
+    glapi.CompressedTexImage2D(GL_TEXTURE_2D, 0, internalFormat, desc.width, desc.height, 0,
+                               static_cast<GLsizei>(desc.dataSize), desc.data);
+    GLenum err = glGetError();
+    glBindTexture(GL_TEXTURE_2D, 0);
+    if (err != GL_NO_ERROR) {
+        glDeleteTextures(1, &texture);
+        return kInvalidTexture;
+    }
     textures_.push_back(texture);
     return static_cast<TextureHandle>(textures_.size());
 }

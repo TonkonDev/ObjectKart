@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "my_character_pack",
+  "name": "My Character",
+  "version": "0.1.0",
+  "game_version": "0.1.0",
+  "dependencies": [],
+  "characters": [
+    "Characters/my_character/my_character.json",
+    "Characters/my_character2/character.json"
+  ],
+  "karts": [],
+  "tracks": [],
+  "items": []
+}

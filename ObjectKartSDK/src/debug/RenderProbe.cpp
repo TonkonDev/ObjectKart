@@ -139,7 +139,8 @@ int runRenderProbe(const std::string& characterFolder, int emotion, int directio
     return 0;
 }
 
-int runUiProbe(const std::string& characterFolder, const std::string& outputPath, int tab)
+int runUiProbeInternal(const std::string& characterFolder, const std::string& outputPath, int tab,
+                       const std::string& kartPath)
 {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
@@ -195,6 +196,7 @@ int runUiProbe(const std::string& characterFolder, const std::string& outputPath
         }
     }
     app.selectRightTab(tab);
+    if (!kartPath.empty()) app.openKartEditorForProbe(kartPath);
 
     GLuint framebuffer = 0;
     GLuint color = 0;
@@ -247,6 +249,17 @@ int runUiProbe(const std::string& characterFolder, const std::string& outputPath
     SDL_DestroyWindow(window);
     SDL_Quit();
     return wrote ? 0 : 1;
+}
+
+int runUiProbe(const std::string& characterFolder, const std::string& outputPath, int tab)
+{
+    return runUiProbeInternal(characterFolder, outputPath, tab, std::string());
+}
+
+int runKartUiProbe(const std::string& kartPath, const std::string& characterFolder,
+                   const std::string& outputPath)
+{
+    return runUiProbeInternal(characterFolder, outputPath, 0, kartPath);
 }
 
 } // namespace sdk

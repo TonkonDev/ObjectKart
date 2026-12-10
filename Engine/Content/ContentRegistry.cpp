@@ -503,8 +503,14 @@ bool ContentRegistry::loadKart(const std::string& path, const std::string& packI
         return false;
     }
     def.displayName = json.getString("display_name", def.id);
+    def.description = json.getString("description", "");
     def.visualScale = maxf(0.1f, json.getNumber("visual_scale", 1.0f));
-    def.modelPath = json.getString("model", "");
+    const std::string rawModel = json.getString("model", "");
+    if (!rawModel.empty()) {
+        def.modelPath = fileio::join(fileio::directoryOf(path), rawModel);
+    } else {
+        def.modelPath.clear();
+    }
     def.characterMount = parseVec3(json["character_mount"], def.characterMount);
     parseColor(json["body_color"], def.bodyColor);
     parseColor(json["accent_color"], def.accentColor);

@@ -3,6 +3,7 @@
   "id": "kubich",
   "display_name": "Kubich",
   "description": "",
+  "kart": "blender.my_kart",
   "icon": "icon.png",
   "default_emotion": "normal",
   "emotions": [

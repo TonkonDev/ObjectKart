@@ -163,6 +163,19 @@ TextureHandle SDLSoftwareRenderer::createTexture(const u8* rgba, int width, int 
     return static_cast<TextureHandle>(textures_.size());
 }
 
+bool SDLSoftwareRenderer::supportsTextureFormat(TextureFormat format) const
+{
+    return format == TextureFormat::RGBA8;
+}
+
+TextureHandle SDLSoftwareRenderer::createTexture(const TextureDesc& desc)
+{
+    if (desc.format == TextureFormat::RGBA8 && desc.data) {
+        return createTexture(desc.data, desc.width, desc.height, desc.filter);
+    }
+    return kInvalidTexture;
+}
+
 void SDLSoftwareRenderer::destroyTexture(TextureHandle texture)
 {
     if (texture == kInvalidTexture || texture > textures_.size()) return;
