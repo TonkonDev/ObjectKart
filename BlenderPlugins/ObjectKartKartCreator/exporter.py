@@ -60,8 +60,10 @@ def export_kart(context, props):
         except Exception as e2:
             return False, "OBJ export failed: {}".format(e2)
 
-    # Copy textures referenced by materials of selected objects
+    # Copy textures referenced by materials of selected objects, keeping each
+    # image's Blender texture wrap mode (repeat/mirror/extend/clip).
     image_files = set()
+    image_wrap = {}
     for o in _selected_objects(props):
         if o.type != 'MESH':
             continue
@@ -71,12 +73,25 @@ def export_kart(context, props):
             for node in (slot.node_tree.nodes if slot.node_tree else []):
                 if node.type == 'TEX_IMAGE' and node.image is not None:
                     if node.image.filepath:
-                        image_files.add(bpy.path.abspath(node.image.filepath))
+                        src = bpy.path.abspath(node.image.filepath)
+                        image_files.add(src)
+                        # Blender extension: REPEAT, MIRROR, EXTEND, CLIP
+                        image_wrap[src] = getattr(node, "extension", "REPEAT")
     for src in image_files:
         if os.path.isfile(src):
             dst = os.path.join(tex_dir, os.path.basename(src))
             if os.path.abspath(src) != os.path.abspath(dst):
                 shutil.copy2(src, dst)
+
+    # Record texture files and their wrap modes in kart.json.
+    texture_entries = []
+    for src in sorted(image_files):
+        if not os.path.isfile(src):
+            continue
+        texture_entries.append({
+            "file": os.path.join("textures", os.path.basename(src)).replace(os.sep, "/"),
+            "wrap": image_wrap.get(src, "REPEAT"),
+        })
 
     # Auto hitboxes: derive collision extents (and refresh wheel offsets) from
     # the exported meshes instead of relying on hand-typed values.
@@ -148,6 +163,9 @@ def export_kart(context, props):
     })
     # Always update model path
     data["model"] = "kart_model.obj"
+    if texture_entries:
+        data["textures"] = texture_entries
+        data["texture_wrap"] = texture_entries[0]["wrap"]
     if "display_name" not in data or not data.get("display_name"):
         data["display_name"] = props.display_name
 
