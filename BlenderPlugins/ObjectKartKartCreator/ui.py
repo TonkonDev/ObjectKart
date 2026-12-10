@@ -21,6 +21,7 @@ class OBJECTKART_PT_panel(Panel):
         layout.prop(props, "character_mount")
         layout.prop(props, "collision_half_extents")
         layout.prop(props, "collision_radius")
+        layout.prop(props, "auto_hitbox")
 
         box = layout.box()
         box.label(text="Wheels")

@@ -78,6 +78,34 @@ def export_kart(context, props):
             if os.path.abspath(src) != os.path.abspath(dst):
                 shutil.copy2(src, dst)
 
+    # Auto hitboxes: derive collision extents (and refresh wheel offsets) from
+    # the exported meshes instead of relying on hand-typed values.
+    auto_half_extents = [float(x) for x in props.collision_half_extents]
+    auto_radius = float(props.collision_radius)
+    auto_wheels = None
+    if getattr(props, "auto_hitbox", False):
+        from mathutils import Vector
+        wheels = {props.wheel_fl, props.wheel_fr, props.wheel_rl, props.wheel_rr}
+        minv = [float("inf")] * 3
+        maxv = [float("-inf")] * 3
+        for o in _selected_objects(props):
+            if o.type != 'MESH' or o in wheels:
+                continue
+            for corner in o.bound_box:
+                wc = o.matrix_world @ Vector(corner)
+                for i in range(3):
+                    if wc[i] < minv[i]: minv[i] = wc[i]
+                    if wc[i] > maxv[i]: maxv[i] = wc[i]
+        if all(m != float("inf") for m in minv):
+            auto_half_extents = [(maxv[i] - minv[i]) / 2.0 for i in range(3)]
+            auto_radius = max(auto_half_extents[0], auto_half_extents[2]) + 0.1
+        auto_wheels = []
+        for w in (props.wheel_fl, props.wheel_fr, props.wheel_rl, props.wheel_rr):
+            if w is not None:
+                auto_wheels.append([float(x) for x in w.location])
+            else:
+                auto_wheels.append([0.0, 0.0, 0.0])
+
     # Build kart.json preserving existing values
     kart_json_path = os.path.join(kart_dir, "kart.json")
     data = {}
@@ -95,10 +123,18 @@ def export_kart(context, props):
     data.setdefault("visual_scale", float(props.visual_scale))
     data.setdefault("model", "kart_model.obj")
     data.setdefault("character_mount", [float(x) for x in props.character_mount])
-    data.setdefault("collision", {
-        "half_extents": [float(x) for x in props.collision_half_extents],
-        "radius": float(props.collision_radius),
-    })
+    if getattr(props, "auto_hitbox", False):
+        data["collision"] = {
+            "half_extents": [float(x) for x in auto_half_extents],
+            "radius": float(auto_radius),
+        }
+        if auto_wheels is not None:
+            data["wheels"] = auto_wheels
+    else:
+        data.setdefault("collision", {
+            "half_extents": [float(x) for x in props.collision_half_extents],
+            "radius": float(props.collision_radius),
+        })
     data.setdefault("wheels", [
         [float(x) for x in props.wheel_fl.location] if props.wheel_fl else [0, 0, 0],
         [float(x) for x in props.wheel_fr.location] if props.wheel_fr else [0, 0, 0],

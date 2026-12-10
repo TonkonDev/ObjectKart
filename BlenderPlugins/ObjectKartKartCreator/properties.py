@@ -12,6 +12,7 @@ class OKKartProperties(PropertyGroup):
     character_mount: FloatVectorProperty(name="Character Mount", size=3, default=(0.0, 0.52, 0.05))
     collision_half_extents: FloatVectorProperty(name="Collision Half Extents", size=3, default=(0.8, 0.5, 1.25))
     collision_radius: FloatProperty(name="Collision Radius", default=1.1, min=0.2)
+    auto_hitbox: BoolProperty(name="Auto Hitbox", default=True)
     wheel_fl: PointerProperty(name="Wheel FL", type=bpy.types.Object)
     wheel_fr: PointerProperty(name="Wheel FR", type=bpy.types.Object)
     wheel_rl: PointerProperty(name="Wheel RL", type=bpy.types.Object)
