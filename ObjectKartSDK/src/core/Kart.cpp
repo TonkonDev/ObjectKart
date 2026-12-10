@@ -28,8 +28,6 @@ bool Kart::loadFromFile(const std::string& path, std::string& error) {
     description = j.value("description", "");
     visualScale = j.value("visual_scale", 1.0f);
     model = j.value("model", "");
-    bodyColor = readVec3(j, "body_color", bodyColor);
-    accentColor = readVec3(j, "accent_color", accentColor);
     characterMount = readVec3(j, "character_mount", characterMount);
     if (j.contains("collision") && j["collision"].is_object()) {
         collisionHalfExtents = readVec3(j["collision"], "half_extents", collisionHalfExtents);
@@ -60,8 +58,6 @@ bool Kart::saveToFile(const std::string& path, std::string& error) const {
     if (!description.empty()) j["description"] = description;
     j["visual_scale"] = visualScale;
     j["model"] = model;
-    j["body_color"] = nlohmann::json::array({bodyColor[0], bodyColor[1], bodyColor[2]});
-    j["accent_color"] = nlohmann::json::array({accentColor[0], accentColor[1], accentColor[2]});
     j["character_mount"] = nlohmann::json::array({characterMount[0], characterMount[1], characterMount[2]});
     nlohmann::ordered_json c;
     c["half_extents"] = nlohmann::json::array({collisionHalfExtents[0], collisionHalfExtents[1], collisionHalfExtents[2]});

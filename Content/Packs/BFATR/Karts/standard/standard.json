@@ -4,16 +4,6 @@
   "display_name": "STANDARD KART",
   "visual_scale": 1.0,
   "model": "",
-  "body_color": [
-    0.85,
-    0.25,
-    0.2
-  ],
-  "accent_color": [
-    0.2,
-    0.2,
-    0.22
-  ],
   "character_mount": [
     0.0,
     0.52,

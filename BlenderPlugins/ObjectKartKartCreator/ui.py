@@ -18,8 +18,6 @@ class OBJECTKART_PT_panel(Panel):
         layout.prop(props, "display_name")
         layout.prop(props, "description")
         layout.prop(props, "visual_scale")
-        layout.prop(props, "body_color")
-        layout.prop(props, "accent_color")
         layout.prop(props, "character_mount")
         layout.prop(props, "collision_half_extents")
         layout.prop(props, "collision_radius")

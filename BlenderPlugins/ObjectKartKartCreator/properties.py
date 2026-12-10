@@ -9,8 +9,6 @@ class OKKartProperties(PropertyGroup):
     display_name: StringProperty(name="Display Name", default="MY KART")
     description: StringProperty(name="Description", default="")
     visual_scale: FloatProperty(name="Visual Scale", default=1.0, min=0.1)
-    body_color: FloatVectorProperty(name="Body Color", subtype='COLOR', size=4, default=(0.85, 0.25, 0.2, 1.0))
-    accent_color: FloatVectorProperty(name="Accent Color", subtype='COLOR', size=4, default=(0.2, 0.2, 0.22, 1.0))
     character_mount: FloatVectorProperty(name="Character Mount", size=3, default=(0.0, 0.52, 0.05))
     collision_half_extents: FloatVectorProperty(name="Collision Half Extents", size=3, default=(0.8, 0.5, 1.25))
     collision_radius: FloatProperty(name="Collision Radius", default=1.1, min=0.2)

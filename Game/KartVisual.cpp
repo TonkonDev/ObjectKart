@@ -53,7 +53,7 @@ bool KartVisual::init(Renderer& renderer, const KartDef& def, const Color& racer
     }
 
     const Color body = racerColor;
-    const Color accent = def.accentColor;
+    const Color accent(0.2f, 0.2f, 0.22f);
     const Color dark(0.12f, 0.12f, 0.15f);
     const Color metal(0.62f, 0.64f, 0.68f);
 

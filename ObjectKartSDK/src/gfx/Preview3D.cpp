@@ -4,6 +4,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <vector>
 
 #ifndef GL_STREAM_DRAW
@@ -232,6 +234,62 @@ void addWheel(std::vector<Vertex>& out, const Vec3& center, float radius, float 
     }
 }
 
+std::vector<Vertex> loadObjModel(const std::string& path)
+{
+    std::vector<Vertex> out;
+    std::ifstream file(path);
+    if (!file) return out;
+    std::vector<std::array<float,3>> positions;
+    std::vector<std::array<float,2>> uvs;
+    std::string line;
+    while (std::getline(file, line)) {
+        std::istringstream ss(line);
+        std::string tag;
+        ss >> tag;
+        if (tag == "v") {
+            float x=0,y=0,z=0; ss >> x >> y >> z;
+            positions.push_back({x,y,z});
+        } else if (tag == "vt") {
+            float u=0,v=0; ss >> u >> v;
+            uvs.push_back({u,v});
+        } else if (tag == "f") {
+            std::vector<std::string> verts;
+            std::string tok;
+            while (ss >> tok) verts.push_back(tok);
+            if (verts.size() < 3) continue;
+            // fan triangulation
+            for (size_t i = 1; i + 1 < verts.size(); ++i) {
+                const std::string* tri[3] = {&verts[0], &verts[i], &verts[i+1]};
+                for (int t = 0; t < 3; ++t) {
+                    std::string vtok = *tri[t];
+                    // parse v/vt/vn
+                    size_t s1 = vtok.find('/');
+                    int vi = 0, vti = 0;
+                    if (s1 == std::string::npos) {
+                        vi = std::stoi(vtok);
+                    } else {
+                        vi = std::stoi(vtok.substr(0,s1));
+                        size_t s2 = vtok.find('/', s1+1);
+                        std::string vtstr = (s2 == std::string::npos) ? vtok.substr(s1+1) : vtok.substr(s1+1, s2-s1-1);
+                        if (!vtstr.empty()) vti = std::stoi(vtstr);
+                    }
+                    if (vi < 0) vi = (int)positions.size() + vi;
+                    else --vi;
+                    float x=0,y=0,z=0;
+                    if (vi >= 0 && (size_t)vi < positions.size()) { x=positions[vi][0]; y=positions[vi][1]; z=positions[vi][2]; }
+                    float u=0,vv=0;
+                    if (vti != 0) {
+                        int idx = vti < 0 ? (int)uvs.size() + vti : vti - 1;
+                        if (idx >= 0 && (size_t)idx < uvs.size()) { u=uvs[idx][0]; vv=uvs[idx][1]; }
+                    }
+                    out.push_back(Vertex{x,y,z,u,vv});
+                }
+            }
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 bool Preview3D::init(std::string& error)
@@ -320,6 +378,8 @@ void Preview3D::releaseTargets()
 void Preview3D::shutdown()
 {
     releaseTargets();
+    if (modelVbo_ != 0) glDeleteBuffers(1, &modelVbo_);
+    if (modelVao_ != 0) glDeleteVertexArrays(1, &modelVao_);
     if (vbo_ != 0) glDeleteBuffers(1, &vbo_);
     if (vao_ != 0) glDeleteVertexArrays(1, &vao_);
     if (program_ != 0) glDeleteProgram(program_);
@@ -358,6 +418,31 @@ void Preview3D::ensureTarget(int width, int height)
 
     width_ = width;
     height_ = height;
+}
+
+void Preview3D::ensureModel(const std::string& path)
+{
+    if (path == modelPathLoaded_) return;
+    if (modelVbo_ != 0) { glDeleteBuffers(1, &modelVbo_); modelVbo_ = 0; }
+    if (modelVao_ != 0) { glDeleteVertexArrays(1, &modelVao_); modelVao_ = 0; }
+    modelVertexCount_ = 0;
+    modelPathLoaded_ = path;
+    if (path.empty()) return;
+    std::vector<Vertex> verts = loadObjModel(path);
+    if (verts.empty()) return;
+    glGenVertexArrays(1, &modelVao_);
+    glBindVertexArray(modelVao_);
+    glGenBuffers(1, &modelVbo_);
+    glBindBuffer(GL_ARRAY_BUFFER, modelVbo_);
+    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(Vertex), verts.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(0));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<void*>(sizeof(float) * 3));
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    modelVertexCount_ = verts.size();
 }
 
 void Preview3D::render(int width, int height, const PreviewCamera& camera,
@@ -471,6 +556,14 @@ void Preview3D::render(int width, int height, const PreviewCamera& camera,
 
     // ------------------------------------------------------ editable kart proxy
     if (kart && kart->enabled) {
+        ensureModel(kart->modelPath);
+        const bool hasModel = (modelVao_ != 0 && modelVertexCount_ > 0);
+        if (hasModel) {
+            glUniform4f(uniformTint_, 1.0f, 1.0f, 1.0f, 1.0f);
+            glBindVertexArray(modelVao_);
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(modelVertexCount_));
+            glBindVertexArray(vao_);
+        }
         const float hx = kart->halfExtents[0] > 0.05f ? kart->halfExtents[0] : 0.05f;
         const float hy = kart->halfExtents[1] > 0.05f ? kart->halfExtents[1] : 0.05f;
         const float hz = kart->halfExtents[2] > 0.05f ? kart->halfExtents[2] : 0.05f;
@@ -481,17 +574,17 @@ void Preview3D::render(int width, int height, const PreviewCamera& camera,
         const float bodyHz = hz * 0.92f;
         const Vec3 bodyCenter{0.0f, bodyHy, 0.0f};
 
+        if (!hasModel) {
         std::vector<Vertex> body;
         addBoxFaces(body, bodyCenter, bodyHx, bodyHy, bodyHz);
-        glUniform4f(uniformTint_, kart->bodyColor[0], kart->bodyColor[1], kart->bodyColor[2], 1.0f);
+        glUniform4f(uniformTint_, 0.85f, 0.25f, 0.2f, 1.0f);
         glBufferData(GL_ARRAY_BUFFER, body.size() * sizeof(Vertex), body.data(), GL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(body.size()));
 
         // Full collision box, so the editable extents are visible too.
         std::vector<Vertex> edges;
         addBoxEdges(edges, Vec3{0.0f, hy, 0.0f}, hx, hy, hz);
-        glUniform4f(uniformTint_, kart->accentColor[0], kart->accentColor[1],
-                    kart->accentColor[2], 1.0f);
+        glUniform4f(uniformTint_, 0.2f, 0.2f, 0.22f, 1.0f);
         glBufferData(GL_ARRAY_BUFFER, edges.size() * sizeof(Vertex), edges.data(), GL_STREAM_DRAW);
         glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(edges.size()));
 
@@ -512,6 +605,7 @@ void Preview3D::render(int width, int height, const PreviewCamera& camera,
         glBufferData(GL_ARRAY_BUFFER, wheelVertices.size() * sizeof(Vertex), wheelVertices.data(),
                      GL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(wheelVertices.size()));
+        }
 
         // Seat point: a green cross on top of the kart where the character sits.
         const Vec3 mount{kart->characterMount[0], kart->characterMount[1], kart->characterMount[2]};
@@ -526,6 +620,7 @@ void Preview3D::render(int width, int height, const PreviewCamera& camera,
         glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(seat.size()));
         glEnable(GL_DEPTH_TEST);
 
+        if (!hasModel) {
         // Front arrow: the kart model faces +Z.
         std::vector<Vertex> arrow;
         addLine(arrow, Vec3{0.0f, 0.03f, hz}, Vec3{0.0f, 0.03f, hz + 0.5f}, 0, 0);
@@ -534,6 +629,7 @@ void Preview3D::render(int width, int height, const PreviewCamera& camera,
         glUniform4f(uniformTint_, 0.95f, 0.82f, 0.35f, 1.0f);
         glBufferData(GL_ARRAY_BUFFER, arrow.size() * sizeof(Vertex), arrow.data(), GL_STREAM_DRAW);
         glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(arrow.size()));
+        }
     }
 
     // ------------------------------------------------------------- kart proxy

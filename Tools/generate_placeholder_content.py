@@ -29,21 +29,18 @@ KARTS = {
         "max_speed": 27.0, "acceleration": 20.0, "braking": 32.0, "reverse_speed": 8.0,
         "drag": 0.75, "grip": 8.5, "drift_grip": 2.2, "steer_rate": 2.0,
         "drift_steer_rate": 3.1, "offroad_speed_factor": 0.55, "boost_factor": 1.35,
-        "body_color": [0.85, 0.25, 0.20], "accent_color": [0.20, 0.20, 0.22],
     },
     "swift": {
         "display_name": "SWIFT KART",
         "max_speed": 29.0, "acceleration": 22.0, "braking": 30.0, "reverse_speed": 8.0,
         "drag": 0.72, "grip": 7.4, "drift_grip": 2.0, "steer_rate": 2.2,
         "drift_steer_rate": 3.3, "offroad_speed_factor": 0.52, "boost_factor": 1.32,
-        "body_color": [0.20, 0.45, 0.85], "accent_color": [0.90, 0.90, 0.95],
     },
     "grip": {
         "display_name": "GRIP KART",
         "max_speed": 25.5, "acceleration": 19.0, "braking": 34.0, "reverse_speed": 7.5,
         "drag": 0.80, "grip": 10.0, "drift_grip": 2.6, "steer_rate": 1.9,
         "drift_steer_rate": 2.8, "offroad_speed_factor": 0.60, "boost_factor": 1.38,
-        "body_color": [0.25, 0.70, 0.35], "accent_color": [0.95, 0.80, 0.20],
     },
 }
 
@@ -108,8 +105,6 @@ def main():
             "display_name": data["display_name"],
             "visual_scale": 1.0,
             "model": "",
-            "body_color": data["body_color"],
-            "accent_color": data["accent_color"],
             "character_mount": [0.0, 0.52, 0.05],
             "collision": {"half_extents": [0.8, 0.5, 1.25], "radius": 1.05},
             "wheels": [
@@ -119,7 +114,7 @@ def main():
                 [0.78, 0.32, -0.72],
             ],
             "physics": {key: value for key, value in data.items()
-                        if key not in ("display_name", "body_color", "accent_color")},
+                        if key not in ("display_name",)},
         }
         write_json(os.path.join(ROOT, relative), kart)
         karts.append(relative)

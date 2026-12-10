@@ -33,10 +33,9 @@ struct BillboardDraw {
 struct KartDraw {
     bool enabled = false;
     std::array<float, 3> halfExtents = {0.8f, 0.5f, 1.25f};
-    std::array<float, 3> bodyColor = {0.85f, 0.25f, 0.2f};
-    std::array<float, 3> accentColor = {0.2f, 0.2f, 0.22f};
     std::array<float, 3> characterMount = {0.0f, 0.52f, 0.05f};
     std::vector<std::array<float, 3>> wheels;
+    std::string modelPath;
 };
 
 // Renders the preview scene into an offscreen texture that ImGui displays.
@@ -55,6 +54,7 @@ public:
 private:
     void ensureTarget(int width, int height);
     void releaseTargets();
+    void ensureModel(const std::string& path);
 
     unsigned int program_ = 0;
     unsigned int vao_ = 0;
@@ -63,6 +63,10 @@ private:
     unsigned int depthBuffer_ = 0;
     unsigned int framebuffer_ = 0;
     unsigned int shadowTexture_ = 0;
+    unsigned int modelVbo_ = 0;
+    unsigned int modelVao_ = 0;
+    size_t modelVertexCount_ = 0;
+    std::string modelPathLoaded_;
     int width_ = 0;
     int height_ = 0;
 

@@ -94,8 +94,6 @@ def export_kart(context, props):
     data.setdefault("description", props.description)
     data.setdefault("visual_scale", float(props.visual_scale))
     data.setdefault("model", "kart_model.obj")
-    data.setdefault("body_color", [float(c) for c in props.body_color[:3]])
-    data.setdefault("accent_color", [float(c) for c in props.accent_color[:3]])
     data.setdefault("character_mount", [float(x) for x in props.character_mount])
     data.setdefault("collision", {
         "half_extents": [float(x) for x in props.collision_half_extents],

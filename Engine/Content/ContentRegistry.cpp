@@ -512,8 +512,6 @@ bool ContentRegistry::loadKart(const std::string& path, const std::string& packI
         def.modelPath.clear();
     }
     def.characterMount = parseVec3(json["character_mount"], def.characterMount);
-    parseColor(json["body_color"], def.bodyColor);
-    parseColor(json["accent_color"], def.accentColor);
 
     const Json& physics = json["physics"];
     if (physics.isObject()) {

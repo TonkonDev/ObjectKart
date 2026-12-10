@@ -1361,8 +1361,6 @@ void App::newKartNow()
     created.description.clear();
     created.visualScale = 1.0f;
     created.model = "kart_model.obj";
-    created.bodyColor = {0.85f, 0.25f, 0.2f};
-    created.accentColor = {0.2f, 0.2f, 0.22f};
     created.characterMount = {0.0f, 0.52f, 0.05f};
     created.collisionHalfExtents = {0.8f, 0.5f, 1.25f};
     created.collisionRadius = 1.1f;
@@ -1478,7 +1476,7 @@ void App::drawKartEditor()
                            "fields the engine reads.");
         ImGui::Spacing();
         ImGui::TextColored(kMuted, "Kart fields: id, display_name, description, visual_scale, "
-                                   "model, body_color, accent_color, character_mount, "
+                                   "model, character_mount, "
                                    "collision, wheels, physics.");
     } else {
         ImGui::TextColored(kAccent, "Identity");
@@ -1511,10 +1509,6 @@ void App::drawKartEditor()
         if (ImGui::SliderFloat("##kvs", &kart_.visualScale, 0.1f, 3.0f)) kartDirty_ = true;
 
         ImGui::Spacing();
-        ImGui::TextColored(kAccent, "Colors");
-        if (ImGui::ColorEdit3("Body##kart", kart_.bodyColor.data())) kartDirty_ = true;
-        if (ImGui::ColorEdit3("Accent##kart", kart_.accentColor.data())) kartDirty_ = true;
-
         ImGui::Spacing();
         ImGui::TextColored(kAccent, "Seat and collision");
         ImGui::TextColored(kMuted, "Seat mount");
@@ -1604,10 +1598,11 @@ void App::drawKartEditor()
             KartDraw kartDraw;
             kartDraw.enabled = true;
             kartDraw.halfExtents = kart_.collisionHalfExtents;
-            kartDraw.bodyColor = kart_.bodyColor;
-            kartDraw.accentColor = kart_.accentColor;
             kartDraw.characterMount = kart_.characterMount;
             kartDraw.wheels = kart_.wheels;
+            std::string modelPath = kart_.model;
+            if (!fsx::exists(modelPath)) modelPath = fsx::join(fsx::parent(kartPath_), kart_.model);
+            kartDraw.modelPath = fsx::exists(modelPath) ? modelPath : std::string();
 
             BillboardDraw billboard;
             billboard.height = project_.root.empty() ? 1.0f : project_.character.worldHeight;

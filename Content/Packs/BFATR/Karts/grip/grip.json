@@ -4,16 +4,6 @@
   "display_name": "GRIP KART",
   "visual_scale": 1.0,
   "model": "",
-  "body_color": [
-    0.25,
-    0.7,
-    0.35
-  ],
-  "accent_color": [
-    0.95,
-    0.8,
-    0.2
-  ],
   "character_mount": [
     0.0,
     0.52,

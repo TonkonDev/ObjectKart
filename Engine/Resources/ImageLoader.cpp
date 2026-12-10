@@ -32,13 +32,24 @@ bool loadImageRGBA(const std::string& path, ImageRGBA& out, std::string& error)
 
 bool loadTextureFile(const std::string& path, TextureDesc& out, std::string& error)
 {
-    // Try .oktex container first if the path itself has that extension.
-    if (path.size() >= 6 && path.compare(path.size() - 6, 6, ".oktex") == 0) {
-        std::ifstream file(path, std::ios::binary);
-        if (!file) { error = "failed to open '" + path + "'"; return false; }
+    // Prefer a pre-baked .oktex container when one exists next to the source
+    // image, so compressed/16-bit formats are used at runtime on every backend.
+    std::string resolved = path;
+    if (path.size() < 6 || path.compare(path.size() - 6, 6, ".oktex") != 0) {
+        size_t dot = path.find_last_of('.');
+        std::string oktexPath = (dot == std::string::npos) ? (path + ".oktex")
+                                                           : (path.substr(0, dot) + ".oktex");
+        std::ifstream probe(oktexPath, std::ios::binary);
+        if (probe) resolved = oktexPath;
+    }
+
+    // Try .oktex container first if the resolved path has that extension.
+    if (resolved.size() >= 6 && resolved.compare(resolved.size() - 6, 6, ".oktex") == 0) {
+        std::ifstream file(resolved, std::ios::binary);
+        if (!file) { error = "failed to open '" + resolved + "'"; return false; }
         char magic[4];
         file.read(magic, 4);
-        if (std::string(magic, 4) != "OKTX") { error = "bad magic in '" + path + "'"; return false; }
+        if (std::string(magic, 4) != "OKTX") { error = "bad magic in '" + resolved + "'"; return false; }
         auto readU32 = [&file]() { u32 v = 0; file.read(reinterpret_cast<char*>(&v), 4); return v; };
         u32 version = readU32();
         if (version != 1) { error = "unsupported .oktex version"; return false; }
@@ -70,7 +81,7 @@ bool loadTextureFile(const std::string& path, TextureDesc& out, std::string& err
 
     // Fallback: decode as image -> RGBA8.
     ImageRGBA image;
-    if (!loadImageRGBA(path, image, error)) return false;
+    if (!loadImageRGBA(resolved, image, error)) return false;
     out.format = TextureFormat::RGBA8;
     out.width = image.width;
     out.height = image.height;

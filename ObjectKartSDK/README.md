@@ -115,7 +115,7 @@ Click **Kart Editor** in the toolbar. The window lists every `kart.json` under
 * **Save** writes the open file; **Save As...** writes a copy; **Reload** reads
   the file again from disk.
 * Edit `id`, `display_name`, `description`, `visual_scale`, `model`,
-  `body_color`, `accent_color`, `character_mount`, collision extents and radius,
+  `character_mount`, collision extents and radius,
   wheel positions and physics values. These are the same fields the engine reads.
 * The 3D preview shows a red body box, the full collision box, the four wheels,
   the green seat point and the open character billboard on the seat. Drag to

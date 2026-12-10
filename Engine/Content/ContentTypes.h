@@ -178,8 +178,6 @@ struct KartDef {
                             Vec3(-0.78f, 0.32f, -0.72f), Vec3(0.78f, 0.32f, -0.72f)};
     Vec3 characterMount = Vec3(0.0f, 0.52f, 0.05f);
     f32 visualScale = 1.0f;
-    Color bodyColor = Color(0.85f, 0.25f, 0.2f);
-    Color accentColor = Color(0.2f, 0.2f, 0.22f);
 
     // Reserved for the future Blender/asset pipeline.
     std::string modelPath;
